@@ -5,6 +5,7 @@ a2b5a56b94bbb16226bce89e3fde8de45e049fe6fc84bacbfe55a94820b422d9  window  exampl
 64d2b4554fa37fb9424c224fe83eae06314038e809f962efeb4a0f358a806e4e  console  examples/collision.pb  PureBasic 6.41 (Windows - x64)  OK
 fed332f818158e41345c4eec3547a172b8bdffabbab53abeeae49348416be201  console  examples/drawlog.pb  PureBasic 6.41 (Windows - x64)  OK
 b57d003991280cf5bc1906f587101832e94f43e573f4452e207972e57152e7c6  window  examples/first_program.pb  PureBasic 6.41 (Windows - x64)  OK
+536a4c4a869529d490cfa59961fbcf13f53d13abcb644fe2c8ddb8f755d6f96d  window  examples/flutter_ui.pb  PureBasic 6.41 (Windows - x64)  OK
 bb0ed7f7ba0fda252ec86d8235146b4f62207cae7161957d53b0f6a07bdb0b96  window  examples/host.pb  PureBasic 6.41 (Windows - x64)  OK
 4f82c60e1d8c03c33de7df97ee04de5a747c2e7557ce37a546dec0cd23c0c909  window  examples/layers.pb  PureBasic 6.41 (Windows - x64)  OK
 14d6949bd47153088f4492bbe8a0e89c6d4bafa62e454260a092160d2dff8c45  window  examples/model3d.pb  PureBasic 6.41 (Windows - x64)  OK

@@ -163,3 +163,15 @@ A 1:1 application canvas with a menu bar, a search field, two buttons, a tab str
 @include examples/chrome.pb
 
 `examples/WidgetGallery.pb` shows every widget of the kit in every state, with an event log; F5 and F6 play its script with the mouse and with the pad (appendix B).
+
+## The curved Material-style kit (GlUIFlutter)
+
+`GlUIFlutter.pbi` is an optional, standalone UI kit that sits beside `GlUIChrome.pbi` without altering any existing drawing code. Include it after `GlUIChrome.pbi` whenever a program wants smooth, anti-aliased curved surfaces, soft elevation shadows, ink ripples and tonal Material 3 themes. Standard `Neon_*` chrome widgets and curved `NeonF_*` widgets share the same canvas, `Neon_UIScale`, fonts, input snapshot (`Neon_ChromeBeginFrame` / `Neon_ChromeBeginNav`) and hot-zone navigation, so a program can use either kit or mix both in the same window.
+
+- **GPU curves:** a dedicated GLSL 1.40 signed-distance-field shader draws rounded rectangles (uniform or per-corner radii), linear gradients, anti-aliased borders, two-layer elevation shadows, circles, rings, rounded-cap arcs, vector segments/icons and clipped ink ripples cleanly at any DPI scale.
+- **Themes:** `NeonF_ThemeDark()` (default), `NeonF_ThemeLight()` and `NeonF_ThemeFromSeed(R, G, B, Dark)` derive a full tonal `NeonFTheme` palette from a single seed colour.
+- **Frame flow:** draw `NeonF_` cards, buttons, switches, checkboxes, radios, sliders, chips, segmented controls, progress indicators, text fields, tabs, dropdowns, lists and modal dialogs inside the normal `Neon_ChromeBeginFrame` / `Neon_ChromeEndFrame` frame, calling `NeonF_OverlayEnd()` just before `Neon_ChromeEndFrame()` so open dropdown popups draw on top. Call `NeonF_Shutdown()` before closing the OpenGL context.
+
+@include examples/flutter_ui.pb
+
+`examples/FlutterGallery.pb` demonstrates every `NeonF_` widget, elevation level, theme seed and side-by-side coexistence with standard `GlUIChrome`; `tools/flutter_ui_check.py` proves the shader, FBO pixels and widget behaviour without showing a window (appendix B). Every `NeonF_` symbol is documented in [chapter 34](#c-34).

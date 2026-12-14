@@ -26,8 +26,8 @@ WORK = os.path.join(ROOT, "build", "manual")
 RECORD = os.path.join(EX, "compiled.txt")
 
 PRELUDE_MODULES = ["GlTypes.pbi", "GlUtilities.pbi", "GlMath.pbi", "GlFile.pbi", "GlClock.pbi", "GlMemoryWatch.pbi",
-                   "GlSpriteFunctions.pbi", "GlTiles.pbi", "GlLayers.pbi", "GlUI.pbi", "GlUIChrome.pbi", "Gl3D.pbi",
-                   "GlNet.pbi"]
+                   "GlSpriteFunctions.pbi", "GlTiles.pbi", "GlLayers.pbi", "GlUI.pbi", "GlUIChrome.pbi",
+                   "GlUIFlutter.pbi", "Gl3D.pbi", "GlNet.pbi"]
 
 
 def compiler():

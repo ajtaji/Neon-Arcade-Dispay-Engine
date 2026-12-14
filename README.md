@@ -25,6 +25,7 @@ python docs/manual/check_manual.py             # every public name documented, e
 - Colour-indexed images and palettes: swap, cycle and fade, drawn by a palette look-up in the shader
 - Runtime glyph caching with Unicode code-point lookup and paged texture atlases
 - Immediate-mode neon UI controls and application chrome
+- Optional curved Material-style UI module (`GlUIFlutter.pbi`): GPU SDF rounded rectangles, soft elevation shadows, ink ripples, tonal dark/light/seed themes and curved widgets alongside the standard UI
 - The UI driven by a game pad or keys alone (`Neon_ChromeBeginNav`), the UI's typefaces selectable, a widget gallery and a UI check
 - A draw log: what was drawn as a list (kind, rectangle, colour, text, clip), for checks that do not compare pixels
 - CRT and passthrough presentation paths
@@ -48,9 +49,10 @@ XIncludeFile "GlMath.pbi"
 XIncludeFile "GlSpriteFunctions.pbi"
 XIncludeFile "GlUI.pbi"
 XIncludeFile "GlUIChrome.pbi"
+; XIncludeFile "GlUIFlutter.pbi"   ; optional curved Material-style UI kit
 ```
 
-`GlUtilities.pbi` loads the OpenGL binding files. `GlUI.pbi` uses the collision helpers in `GlMath.pbi`. `GlUIChrome.pbi` provides the higher-level application chrome and can be omitted when it is not needed.
+`GlUtilities.pbi` loads the OpenGL binding files. `GlUI.pbi` uses the collision helpers in `GlMath.pbi`. `GlUIChrome.pbi` provides the higher-level application chrome and can be omitted when it is not needed. `GlUIFlutter.pbi` is an optional curved Material-style UI kit that leaves `GlUI.pbi` and `GlUIChrome.pbi` untouched.
 
 ## Optional 3D module
 
@@ -517,3 +519,26 @@ Found while working out the gallery's expected values; each is a fault, fixed wh
   the value passes its start.
 - **The chrome, a menu row or list row that only touches its view's edge** was drawn and, for menus, given a hot
   zone, so a row with nothing in view could take the hover or the focus.
+
+## Curved Material-style UI (`GlUIFlutter.pbi`, optional)
+
+`XIncludeFile "GlUIFlutter.pbi"` after `GlUIChrome.pbi` adds a selectable, Flutter / Material 3-style curved UI
+kit without changing any existing drawing or UI code. Programs can use standard Neon UI, curved `NeonF_` UI, or
+mix both in the same window.
+
+- **SDF GPU primitives (GLSL 1.40):** analytically anti-aliased rounded rectangles (`NeonF_RoundRect`,
+  `NeonF_RoundRect4`), gradients (`NeonF_RoundRectGrad`), crisp inner borders (`NeonF_RoundBorder`), two-layer soft
+  elevation shadows (`NeonF_Shadow`), circles, rings, rounded-cap arcs (`NeonF_Circle`, `NeonF_Ring`, `NeonF_Arc`),
+  vector segments and icons (`NeonF_Segment`, `NeonF_Icon`), and rounded-clipped ink ripples
+  (`NeonF_RippleTrigger` / `NeonF_RippleDraw`).
+- **Tonal themes:** `NeonF_ThemeDark()` (default), `NeonF_ThemeLight()`, and `NeonF_ThemeFromSeed(R, G, B, Dark)`
+  derive a full Material 3 colour scheme (`NeonFTheme`) from any seed colour.
+- **Widgets:** `NeonF_Card`, `NeonF_Divider`, `NeonF_Badge`, `NeonF_Button` (filled, tonal, outlined, text,
+  elevated), `NeonF_FAB`, `NeonF_IconButton`, `NeonF_Switch`, `NeonF_Checkbox`, `NeonF_Radio`, `NeonF_Slider`,
+  `NeonF_Chip`, `NeonF_Segmented`, `NeonF_LinearProgress`, `NeonF_CircularProgress`, `NeonF_TextField` (outlined
+  and filled), `NeonF_TabBar`, `NeonF_Dropdown`, `NeonF_ScrollBarV` / `H`, `NeonF_ListBegin` / `Item` / `End`, and
+  `NeonF_DialogBegin` / `End`. Call `NeonF_OverlayEnd()` before `Neon_ChromeEndFrame()`, and `NeonF_Shutdown()`
+  before closing the OpenGL context.
+- **Gallery & check:** `examples/FlutterGallery.pb` showcases every widget, elevation level, theme seed and
+  coexistence with standard `GlUIChrome`. `python tools/flutter_ui_check.py` proves the shader, FBO pixels,
+  widget states, overlays, pad navigation and 60 Hz vs 240 Hz animation equivalence in an invisible window.

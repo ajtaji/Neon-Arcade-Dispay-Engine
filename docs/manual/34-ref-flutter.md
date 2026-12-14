@@ -13,6 +13,9 @@ The optional curved Material-style UI kit (chapter 12 introduces it). Include it
 | `#NEONF_TABS_PILL`, `#NEONF_TABS_UNDERLINE` | 0, 1 | the two indicator styles of `NeonF_TabBar` |
 | `#NEONF_ICON_NONE`, `#NEONF_ICON_PLUS`, `#NEONF_ICON_CLOSE`, `#NEONF_ICON_CHECK`, `#NEONF_ICON_PLAY`, `#NEONF_ICON_EDIT`, `#NEONF_ICON_SEARCH`, `#NEONF_ICON_MENU`, `#NEONF_ICON_SETTINGS`, `#NEONF_ICON_CHEVRON_DOWN`, `#NEONF_ICON_CHEVRON_UP`, `#NEONF_ICON_CHEVRON_LEFT`, `#NEONF_ICON_CHEVRON_RIGHT`, `#NEONF_ICON_BACK`, `#NEONF_ICON_FORWARD`, `#NEONF_ICON_HOME`, `#NEONF_ICON_FOLDER`, `#NEONF_ICON_FILE`, `#NEONF_ICON_SAVE`, `#NEONF_ICON_TRASH`, `#NEONF_ICON_STAR`, `#NEONF_ICON_HEART`, `#NEONF_ICON_REFRESH`, `#NEONF_ICON_INFO`, `#NEONF_ICON_WARNING`, `#NEONF_ICON_LOCK`, `#NEONF_ICON_EYE`, `#NEONF_ICON_VOLUME`, `#NEONF_ICON_DOWNLOAD`, `#NEONF_ICON_UPLOAD`, `#NEONF_ICON_MORE_VERT`, `#NEONF_ICON_MINUS` | 0 to 31 | the built-in SDF vector icons drawn by `NeonF_Icon`, `NeonF_FAB`, `NeonF_IconButton`, `NeonF_AppBar`, `NeonF_NavRail`, `NeonF_NavBar`, `NeonF_DrawerItem` and `NeonF_PopupItem` |
 | `#NEONF_LOG_ROUNDRECT`, `#NEONF_LOG_BORDER`, `#NEONF_LOG_SHADOW`, `#NEONF_LOG_CIRCLE`, `#NEONF_LOG_RING`, `#NEONF_LOG_ARC`, `#NEONF_LOG_SEGMENT`, `#NEONF_LOG_RIPPLE` | 1 to 8 | the primitive kinds recorded in `NeonF_Log()` |
+| `#NEONF_ALIGN_START`, `#NEONF_ALIGN_CENTER`, `#NEONF_ALIGN_END`, `#NEONF_ALIGN_SPACE_BETWEEN`, `#NEONF_ALIGN_SPACE_EVENLY` | 0 to 4 | the main-axis alignment modes of `NeonF_LayoutFlexBegin` |
+| `#NEONF_TYPE_DISPLAY`, `#NEONF_TYPE_HEADLINE`, `#NEONF_TYPE_TITLE`, `#NEONF_TYPE_BODY`, `#NEONF_TYPE_LABEL` | 0 to 4 | the five Material 3 typography scale roles of `NeonF_FontOf` and `NeonF_Text` |
+| `#NEONF_CURVE_LINEAR`, `#NEONF_CURVE_EASE_OUT_CUBIC`, `#NEONF_CURVE_EASE_IN_OUT`, `#NEONF_CURVE_EASE_OUT_BACK`, `#NEONF_CURVE_ELASTIC_OUT`, `#NEONF_CURVE_BOUNCE_OUT` | 0 to 5 | the easing curves evaluated by `NeonF_Ease` |
 
 ## Globals
 
@@ -23,6 +26,8 @@ The optional curved Material-style UI kit (chapter 12 introduces it). Include it
 | `NeonF_Log()` | list of `NeonFLogEntry` records captured between `NeonF_LogStart` and `NeonF_LogStop` |
 | `NeonF_DialogX`, `NeonF_DialogY`, `NeonF_DialogW`, `NeonF_DialogH` | the animated bounding rectangle of the dialog currently open inside `NeonF_DialogBegin` / `NeonF_DialogEnd`, in canvas units |
 | `NeonF_SheetX`, `NeonF_SheetY`, `NeonF_SheetW`, `NeonF_SheetH` | the animated bounding rectangle of the bottom sheet currently open inside `NeonF_BottomSheetBegin` / `NeonF_BottomSheetEnd`, in canvas units |
+| `NeonF_Split1X`, `NeonF_Split1Y`, `NeonF_Split1W`, `NeonF_Split1H` | the first pane rectangle computed by `NeonF_SplitView`, in canvas units |
+| `NeonF_Split2X`, `NeonF_Split2Y`, `NeonF_Split2W`, `NeonF_Split2H` | the second pane rectangle computed by `NeonF_SplitView`, in canvas units |
 
 ## Structures
 
@@ -428,4 +433,122 @@ Advances the current layout container's cursor by `Amount` extra canvas units (h
 
 ### NeonF_LayoutEnd
 
-Pops the innermost layout container pushed by `NeonF_LayoutRow`, `NeonF_LayoutColumn` or `NeonF_LayoutWrap`.
+Pops the innermost layout container pushed by `NeonF_LayoutRow`, `NeonF_LayoutColumn`, `NeonF_LayoutWrap`, `NeonF_LayoutFlexBegin` or `NeonF_LayoutGrid`.
+
+### NeonF_LayoutFlexBegin
+
+Pushes a Flutter-style flex container onto the layout stack supporting `Align` (`#NEONF_ALIGN_START`, `_CENTER`, `_END`, `_SPACE_BETWEEN`, `_SPACE_EVENLY`), `TotalItems`, `Vertical`, `Gap`, `Pad` and fixed-size accounting (`TotalFixed`). Pair with `NeonF_LayoutNext` or `NeonF_LayoutExpanded` and close with `NeonF_LayoutEnd`.
+
+### NeonF_LayoutExpanded
+
+Allocates a proportional slice (`Weight / TotalWeight`) of the remaining axis inside a `NeonF_LayoutFlexBegin` container, writing its canvas rectangle to `(*OutX\f, *OutY\f, *OutW\f, *OutH\f)` and advancing the layout cursor.
+
+### NeonF_LayoutGrid
+
+Pushes a responsive multi-column grid container of `Columns` equal-width cells with gaps `GapX` / `GapY`, padding `Pad` and row height `RowH` (defaults to square cells when 0). Pair with `NeonF_LayoutGridNext` and close with `NeonF_LayoutEnd`.
+
+### NeonF_LayoutGridNext
+
+Computes the next cell's canvas rectangle `(*OutX\f, *OutY\f, *OutW\f, *OutH\f)` inside a `NeonF_LayoutGrid` container and advances to the following column or row.
+
+## Scroll view, pro widgets, typography, physics and frosted glass
+
+### NeonF_ScrollViewBegin
+
+Opens a general scrollable curved viewport at `(X, Y, W, H)` over arbitrary child content of height `ContentH`, applying `NeonF_ClipRoundBegin` clipping, mouse-wheel scrolling on `*ScrollY\f` and an optional vertical pill scrollbar (`ShowBar`). Position child widgets relative to `Y - NeonF_ScrollOffsetY()` and close with `NeonF_ScrollViewEnd`.
+
+### NeonF_ScrollOffsetY
+
+Returns the current clamped vertical scroll offset (in canvas units) of the active `NeonF_ScrollViewBegin` viewport.
+
+### NeonF_ScrollViewEnd
+
+Closes the rounded clip of the active `NeonF_ScrollViewBegin` viewport and draws its vertical pill scrollbar when content overflows.
+
+### NeonF_FieldDecorate
+
+Draws Material 3 helper text or red error text below a field rectangle `(X, Y, W, H)` and an optional right-aligned character counter (`CurLen / MaxLen`).
+
+### NeonF_ValidatedField
+
+Combines `NeonF_TextField` with live validation feedback: draws an error border when `ErrorText` is non-empty, enforces `MaxLen` (when greater than 0), and renders helper/error captions and character count via `NeonF_FieldDecorate`. Returns `#True` when Return is pressed.
+
+### NeonF_TreeBegin
+
+Begins a curved collapsible tree view inside a `NeonF_Card` of `CardStyle` with mouse-wheel vertical scrolling on `*Top\i` and row clipping for `NeonF_TreeNode` calls.
+
+### NeonF_TreeNode
+
+Draws one indented tree row at `Depth` with a clickable disclosure chevron when `HasChildren` is `#True` (toggling `*Expanded\i`), optional `Icon` (`#NEONF_ICON_*`) and `Selected` pill highlight. Returns `#True` on the frame the row body is clicked.
+
+### NeonF_TreeEnd
+
+Closes the tree view clip, records the total visible row count for next frame's scroll range and draws the vertical pill scrollbar.
+
+### NeonF_SplitView
+
+Draws a draggable two-pane splitter across `(X, Y, W, H)` divided at `*Ratio\f` (clamped between `MinRatio` and `MaxRatio`), horizontal by default or top/bottom when `Vertical` is `#True`. Populates `NeonF_Split1X/Y/W/H` and `NeonF_Split2X/Y/W/H`, and returns `#True` while the divider is dragged.
+
+### NeonF_ReorderBegin
+
+Begins a drag-to-reorder curved list over `Count` rows of height `RowH` at `(X, Y, W, H)`. Emit each row with `NeonF_ReorderItem` and finish with `NeonF_ReorderEnd`.
+
+### NeonF_ReorderItem
+
+Draws one draggable row at `Index` with a leading grip handle, `Label` and optional `Subtitle`. Dropping the row onto a different slot writes the source and target indices to `*FromIdx\i` and `*ToIdx\i` and returns `#True`.
+
+### NeonF_ReorderEnd
+
+Ends the reorderable list started by `NeonF_ReorderBegin` and draws a live floating drag preview with a drop insertion line while a row is being moved.
+
+### NeonF_DismissibleRow
+
+Draws a curved list card that can be swiped horizontally (by dragging left or right) to reveal a coloured action pill (`ActionLabel`, `ActionStyle`), or snapped back smoothly with a spring on release. Returns `#True` once when dragged past the dismiss threshold.
+
+### NeonF_Shimmer
+
+Draws a GPU-animated curved skeleton placeholder with a smooth diagonal highlight sweep driven by `Neon_DeltaTime`.
+
+### NeonF_RatingBar
+
+Draws a row of `MaxStars` interactive vector stars at `(X, Y)` of diameter `StarSize`, supporting click, drag and optional half-star precision (`AllowHalf`). Updates `*Rating\f` and returns `#True` when changed.
+
+### NeonF_ComboBox
+
+Draws an editable text field paired with a trailing dropdown chevron and a live-filtered `"|"`-separated `Options` suggestion popup rendered by `NeonF_OverlayEnd`. Returns `#True` when the user submits with Return or picks an option.
+
+### NeonF_FocusHalo
+
+Draws a rounded Material 3 focus ring around the currently keyboard- or pad-focused hot zone (`Neon_NavX`, `Neon_NavY`, `Neon_NavW`, `Neon_NavH`) whenever `Neon_NavOn` is `#True`.
+
+### NeonF_KeyboardNav
+
+Advances `Neon_ChromeBeginNav` focus traversal from keyboard `Tab` / `Shift+Tab` (when no text field owns the keyboard), wrapping smoothly around interactive hot zones and triggering `NeonF_FocusHalo` visibility.
+
+### NeonF_FontsInit
+
+Creates the five Material 3 typography scale fonts (`Display` 28 px, `Headline` 22 px, `Title` 17 px bold, `Body` 14 px, `Label` 12 px, multiplied by `Scale`) from the active `GlUIChrome` typeface selection. Returns `#True` on success.
+
+### NeonF_FontsFree
+
+Releases all fonts previously made by `NeonF_FontsInit`. Called automatically by `NeonF_Shutdown`.
+
+### NeonF_FontOf
+
+Returns the `GLFont` pointer for typography `Role` (`#NEONF_TYPE_DISPLAY` to `#NEONF_TYPE_LABEL`), falling back cleanly to the standard `GlUIChrome` fonts if `NeonF_FontsInit` was not called.
+
+### NeonF_Text
+
+Draws `Text` at `(X, Y)` using the Material 3 typography `Role` (`#NEONF_TYPE_*`) and colour `(R, G, B, A)` (defaulting to `NeonF_Theme\OnSurface` when `R < 0`).
+
+### NeonF_Ease
+
+Evaluates a Flutter-inspired easing curve (`#NEONF_CURVE_LINEAR`, `_EASE_OUT_CUBIC`, `_EASE_IN_OUT`, `_EASE_OUT_BACK`, `_ELASTIC_OUT` or `_BOUNCE_OUT`) at normalised progress `T` (0 to 1).
+
+### NeonF_Spring
+
+Advances a frame-rate-independent, sub-stepped damped harmonic spring keyed by `Key` toward `Target` with spring `Stiffness` and `Damping`, returning the current position and setting `Neon_AnimationActive` while moving.
+
+### NeonF_GlassCard
+
+Draws a frosted-glass translucent curved surface at `(X, Y, W, H)` by capturing the live framebuffer pixels behind the rectangle and applying a multi-ring GPU Kawase blur with a tonal tint (`TintAlpha`) and crisp specular rim highlight.

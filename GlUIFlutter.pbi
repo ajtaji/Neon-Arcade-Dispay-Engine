@@ -92,6 +92,25 @@
 #NEONF_LOG_SEGMENT   = 7
 #NEONF_LOG_RIPPLE    = 8
 
+#NEONF_ALIGN_START         = 0
+#NEONF_ALIGN_CENTER        = 1
+#NEONF_ALIGN_END           = 2
+#NEONF_ALIGN_SPACE_BETWEEN = 3
+#NEONF_ALIGN_SPACE_EVENLY  = 4
+
+#NEONF_TYPE_DISPLAY  = 0
+#NEONF_TYPE_HEADLINE = 1
+#NEONF_TYPE_TITLE    = 2
+#NEONF_TYPE_BODY     = 3
+#NEONF_TYPE_LABEL    = 4
+
+#NEONF_CURVE_LINEAR         = 0
+#NEONF_CURVE_EASE_OUT_CUBIC = 1
+#NEONF_CURVE_EASE_IN_OUT    = 2
+#NEONF_CURVE_EASE_OUT_BACK  = 3
+#NEONF_CURVE_ELASTIC_OUT    = 4
+#NEONF_CURVE_BOUNCE_OUT     = 5
+
 ; ----------------------------------------------------------------------------
 ; STRUCTURES & PUBLIC STATE
 ; ----------------------------------------------------------------------------
@@ -140,6 +159,8 @@ Global NeonF_LogOn.b = #False
 Global NewList NeonF_Log.NeonFLogEntry()
 Global NeonF_DialogX.f, NeonF_DialogY.f, NeonF_DialogW.f, NeonF_DialogH.f
 Global NeonF_SheetX.f, NeonF_SheetY.f, NeonF_SheetW.f, NeonF_SheetH.f
+Global NeonF_Split1X.f, NeonF_Split1Y.f, NeonF_Split1W.f, NeonF_Split1H.f
+Global NeonF_Split2X.f, NeonF_Split2Y.f, NeonF_Split2W.f, NeonF_Split2H.f
 
 ; ----------------------------------------------------------------------------
 ; INTERNAL STATE (lowercase nf* names are module-private)
@@ -179,11 +200,16 @@ Global nfLocColorA.l = -1, nfLocColorB.l = -1, nfLocExtra.l = -1
 Global nfLocCenter.l = -1, nfLocClipRect.l = -1, nfLocClipRadius.l = -1, nfLocTex.l = -1
 Global Dim nfClipStack.nfClipRect(7)
 Global nfClipDepth.i = 0
+Global nfGlassTex.l = 0, nfGlassW.i = 0, nfGlassH.i = 0
 
 Declare.b nfNavBlocksMouse()
 Declare nfOverlayFlushNav()
 Declare nfResetNav()
 Declare nfResetExtra()
+Declare.b nfProBlocksMouse()
+Declare nfOverlayFlushPro()
+Declare nfResetPro()
+Declare nfShutdownPro()
 
 Global Dim nfRipples.nfRipple(15)
 Global nfClock.f = 0.0
@@ -579,6 +605,40 @@ Procedure.s nfFragmentSource()
                   "      outCol = vec4(rgb, alpha);" + #LF$ +
                   "    }" + #LF$ +
                   "  }" + #LF$ +
+                  "  if (uMode == 8) {" + #LF$ +
+                  "    float d = sdRoundBox(vLocal, uHalfSize, uRadii);" + #LF$ +
+                  "    float aa = max(fwidth(d), 0.5);" + #LF$ +
+                  "    float alpha = 1.0 - smoothstep(-aa, aa, d);" + #LF$ +
+                  "    vec2 uv = (vLocal + uHalfSize) / max(uHalfSize * 2.0, vec2(0.001));" + #LF$ +
+                  "    float diag = uv.x * 0.85 + uv.y * 0.25;" + #LF$ +
+                  "    float band = exp(-pow((diag - uExtra.x) / 0.18, 2.0));" + #LF$ +
+                  "    vec4 col = mix(uColorA, uColorB, band);" + #LF$ +
+                  "    outCol = vec4(col.rgb, col.a * alpha);" + #LF$ +
+                  "  } else if (uMode == 9) {" + #LF$ +
+                  "    float d = sdRoundBox(vLocal, uHalfSize, uRadii);" + #LF$ +
+                  "    float aa = max(fwidth(d), 0.5);" + #LF$ +
+                  "    float alpha = 1.0 - smoothstep(-aa, aa, d);" + #LF$ +
+                  "    vec2 uv = (vLocal + uHalfSize) / max(uHalfSize * 2.0, vec2(0.001));" + #LF$ +
+                  "    uv.y = 1.0 - uv.y;" + #LF$ +
+                  "    vec2 texel = uExtra.xy * uExtra.z;" + #LF$ +
+                  "    vec3 sum = texture(uTex, clamp(uv, 0.0, 1.0)).rgb * 0.16;" + #LF$ +
+                  "    sum += texture(uTex, clamp(uv + vec2( texel.x,  0.0), 0.0, 1.0)).rgb * 0.10;" + #LF$ +
+                  "    sum += texture(uTex, clamp(uv + vec2(-texel.x,  0.0), 0.0, 1.0)).rgb * 0.10;" + #LF$ +
+                  "    sum += texture(uTex, clamp(uv + vec2( 0.0,  texel.y), 0.0, 1.0)).rgb * 0.10;" + #LF$ +
+                  "    sum += texture(uTex, clamp(uv + vec2( 0.0, -texel.y), 0.0, 1.0)).rgb * 0.10;" + #LF$ +
+                  "    vec2 t2 = texel * 2.2;" + #LF$ +
+                  "    sum += texture(uTex, clamp(uv + vec2( t2.x,  t2.y), 0.0, 1.0)).rgb * 0.07;" + #LF$ +
+                  "    sum += texture(uTex, clamp(uv + vec2(-t2.x,  t2.y), 0.0, 1.0)).rgb * 0.07;" + #LF$ +
+                  "    sum += texture(uTex, clamp(uv + vec2( t2.x, -t2.y), 0.0, 1.0)).rgb * 0.07;" + #LF$ +
+                  "    sum += texture(uTex, clamp(uv + vec2(-t2.x, -t2.y), 0.0, 1.0)).rgb * 0.07;" + #LF$ +
+                  "    vec2 t3 = texel * 3.8;" + #LF$ +
+                  "    sum += texture(uTex, clamp(uv + vec2( t3.x,  0.0), 0.0, 1.0)).rgb * 0.04;" + #LF$ +
+                  "    sum += texture(uTex, clamp(uv + vec2(-t3.x,  0.0), 0.0, 1.0)).rgb * 0.04;" + #LF$ +
+                  "    sum += texture(uTex, clamp(uv + vec2( 0.0,  t3.y), 0.0, 1.0)).rgb * 0.04;" + #LF$ +
+                  "    sum += texture(uTex, clamp(uv + vec2( 0.0, -t3.y), 0.0, 1.0)).rgb * 0.04;" + #LF$ +
+                  "    vec3 tinted = mix(sum, uColorA.rgb, uColorA.a);" + #LF$ +
+                  "    outCol = vec4(tinted, alpha);" + #LF$ +
+                  "  }" + #LF$ +
                   "  FragColor = vec4(outCol.rgb, outCol.a * clipMask);" + #LF$ +
                   "}" + #LF$
 EndProcedure
@@ -692,7 +752,9 @@ Procedure NeonF_Shutdown()
     If delBuf And nfVBO : delBuf(1, @nfVBO) : EndIf
   EndIf
   If *nfQuadBuf : FreeMemory(*nfQuadBuf) : *nfQuadBuf = 0 : EndIf
+  If nfGlassTex : glDeleteTextures_(1, @nfGlassTex) : nfGlassTex = 0 : nfGlassW = 0 : nfGlassH = 0 : EndIf
   nfProgram = 0 : nfVAO = 0 : nfVBO = 0
+  nfShutdownPro()
 EndProcedure
 
 ; Forget all transient widget state (ripples, dropdowns, dialogs, drag, list counts).
@@ -712,6 +774,7 @@ Procedure NeonF_Reset()
   ClearMap(nfTextScroll())
   nfResetNav()
   nfResetExtra()
+  nfResetPro()
 EndProcedure
 
 ; Submit a single SDF quad in canvas coordinates (Y down, Scaled against Util_BaseWidth/Height).
@@ -988,6 +1051,48 @@ Procedure nfDrawHsvQuad(X.f, Y.f, W.f, H.f, Radius.f, Hue.f, SubMode.f, R.f = 1.
              7, W * 0.5, H * 0.5, rad, rad, rad, rad, R, G, B, 1.0, 0.0, 0.0, 0.0, 0.0, Hue, SubMode, 0.0, 0.0)
 EndProcedure
 
+; Private helper for animated shimmer skeleton quad (Mode 8).
+Procedure nfDrawShimmerQuad(X.f, Y.f, W.f, H.f, Radius.f, Phase.f, R1.f, G1.f, B1.f, R2.f, G2.f, B2.f)
+  If W <= 0.0 Or H <= 0.0 : ProcedureReturn : EndIf
+  Protected rad.f = nfClamp(Radius, 0.0, nfMin(W, H) * 0.5)
+  nfDrawQuad(X - 1.0, Y - 1.0, W + 2.0, H + 2.0, X + W * 0.5, Y + H * 0.5,
+             8, W * 0.5, H * 0.5, rad, rad, rad, rad, R1, G1, B1, 1.0, R2, G2, B2, 1.0, Phase, 0.0, 0.0, 0.0)
+EndProcedure
+
+; Private helper for frosted-glass backdrop blur (Mode 9, zero FBO rebinding).
+Procedure nfDrawGlassQuad(X.f, Y.f, W.f, H.f, Radius.f, BlurStrength.f, TintR.f, TintG.f, TintB.f, TintA.f)
+  If W <= 0.0 Or H <= 0.0 Or Util_BaseWidth <= 0.0 Or Util_BaseHeight <= 0.0 : ProcedureReturn : EndIf
+  If Not nfProgram : If Not NeonF_Init() : ProcedureReturn : EndIf : EndIf
+  Protected sx.f = GL_ViewportW / Util_BaseWidth, sy.f = GL_ViewportH / Util_BaseHeight
+  Protected pw.i = Int(W * sx), ph.i = Int(H * sy)
+  If pw < 2 Or ph < 2 : ProcedureReturn : EndIf
+  Protected px.i = GL_ViewportX + Int(X * sx)
+  Protected py.i = GL_ViewportY + GL_ViewportH - (Int(Y * sy) + ph)
+  If px < 0 : px = 0 : EndIf : If py < 0 : py = 0 : EndIf
+
+  If Not nfGlassTex : glGenTextures_(1, @nfGlassTex) : EndIf
+  glBindTexture_(#GL_TEXTURE_2D, nfGlassTex)
+  glTexParameteri_(#GL_TEXTURE_2D, #GL_TEXTURE_MIN_FILTER, #GL_LINEAR)
+  glTexParameteri_(#GL_TEXTURE_2D, #GL_TEXTURE_MAG_FILTER, #GL_LINEAR)
+  glTexParameteri_(#GL_TEXTURE_2D, #GL_TEXTURE_WRAP_S, #GL_CLAMP_TO_EDGE)
+  glTexParameteri_(#GL_TEXTURE_2D, #GL_TEXTURE_WRAP_T, #GL_CLAMP_TO_EDGE)
+  If pw <> nfGlassW Or ph <> nfGlassH
+    glTexImage2D_(#GL_TEXTURE_2D, 0, #GL_RGBA, pw, ph, 0, #GL_RGBA, #GL_UNSIGNED_BYTE, #Null)
+    nfGlassW = pw : nfGlassH = ph
+  EndIf
+  glCopyTexSubImage2D_(#GL_TEXTURE_2D, 0, 0, 0, px, py, pw, ph)
+
+  Protected rad.f = nfClamp(Radius, 0.0, nfMin(W, H) * 0.5)
+  Protected blurS.f = nfClamp(BlurStrength, 0.25, 4.0) * 2.2
+  glUseProgram(nfProgram)
+  glActiveTexture(#GL_TEXTURE0)
+  glBindTexture_(#GL_TEXTURE_2D, nfGlassTex)
+  glUniform1i(nfLocTex, 0)
+  nfDrawQuad(X - 1.0, Y - 1.0, W + 2.0, H + 2.0, X + W * 0.5, Y + H * 0.5,
+             9, W * 0.5, H * 0.5, rad, rad, rad, rad, TintR, TintG, TintB, TintA,
+             0.0, 0.0, 0.0, 0.0, 1.0 / pw, 1.0 / ph, blurS, 0.0)
+EndProcedure
+
 ; Draw a crisp scalable SDF vector icon centered at (CX, CY).
 Procedure NeonF_Icon(Icon.i, CX.f, CY.f, Size.f, R.f, G.f, B.f, A.f = 1.0)
   If Icon = #NEONF_ICON_NONE Or Size <= 0.0 : ProcedureReturn : EndIf
@@ -1184,7 +1289,7 @@ EndProcedure
 Procedure.b NeonF_OverlayBlocksMouse()
   If Neon_MenuBlocksMouse() : ProcedureReturn #True : EndIf
   If nfDialogOpen : ProcedureReturn #False : EndIf  ; inside active modal dialog, widgets are interactive
-  If nfDialogBlockLast Or nfDropBlockLast Or nfNavBlocksMouse() : ProcedureReturn #True : EndIf
+  If nfDialogBlockLast Or nfDropBlockLast Or nfNavBlocksMouse() Or nfProBlocksMouse() : ProcedureReturn #True : EndIf
   ProcedureReturn #False
 EndProcedure
 
@@ -2652,8 +2757,10 @@ Procedure NeonF_OverlayEnd()
   EndIf
 
   nfOverlayFlushNav()
+  nfOverlayFlushPro()
 EndProcedure
 
-; Auto-include navigation, overlay, picker, data and layout sub-modules
+; Auto-include navigation, overlay, picker, data, layout and pro sub-modules
 XIncludeFile #PB_Compiler_FilePath + "GlUIFlutterNav.pbi"
 XIncludeFile #PB_Compiler_FilePath + "GlUIFlutterExtra.pbi"
+XIncludeFile #PB_Compiler_FilePath + "GlUIFlutterPro.pbi"

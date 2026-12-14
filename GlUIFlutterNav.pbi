@@ -56,13 +56,16 @@ Global nfSearchPop.nfSearchPopState
 Global nfDrawerOpen.b = #False
 Global nfDrawerBlock.b = #False
 Global nfDrawerBlockLast.b = #False
+Global nfDrawerJustOpened.b = #False
 Global nfDrawerX.f, nfDrawerY.f, nfDrawerW.f, nfDrawerCursorY.f
 Global *nfDrawerOpenPtr.Integer = 0
+Global NewMap nfDrawerPrevOpen.i()
 
 Global nfSheetOpen.b = #False
 Global nfSheetBlock.b = #False
 Global nfSheetBlockLast.b = #False
 Global *nfSheetOpenPtr.Integer = 0
+Global NewMap nfSheetPrevOpen.i()
 
 Procedure.b nfNavBlocksMouse()
   If nfDrawerOpen Or nfSheetOpen Or nfPop\Inside : ProcedureReturn #False : EndIf
@@ -77,8 +80,10 @@ Procedure nfResetNav()
   nfTip\Pending = #False : nfTip\HoverKey = "" : nfTip\HoverTime = 0.0
   nfPop\Open = #False : nfPop\ID = 0 : nfPop\Inside = #False : nfPop\BlockLast = #False : nfPop\MeasuredH = 0.0
   nfSearchPop\Active = #False : nfSearchPop\BlockLast = #False
-  nfDrawerOpen = #False : nfDrawerBlock = #False : nfDrawerBlockLast = #False : *nfDrawerOpenPtr = 0
+  nfDrawerOpen = #False : nfDrawerBlock = #False : nfDrawerBlockLast = #False : nfDrawerJustOpened = #False : *nfDrawerOpenPtr = 0
+  ClearMap(nfDrawerPrevOpen())
   nfSheetOpen = #False : nfSheetBlock = #False : nfSheetBlockLast = #False : *nfSheetOpenPtr = 0
+  ClearMap(nfSheetPrevOpen())
 EndProcedure
 
 ; ----------------------------------------------------------------------------
@@ -271,23 +276,30 @@ Procedure.b NeonF_DrawerBegin(ID.i, *Open.Integer, Width.f = 280.0, Header.s = "
   If Not *Open : ProcedureReturn #False : EndIf
   nfEnsureTheme()
   Protected *T.NeonFTheme = @NeonF_Theme
-  Protected target.f = Bool(*Open\i <> 0)
-  Protected slide.f = Neon_Animate("nfdrw:" + Str(ID), target, 18.0, target)
-  If slide <= 0.01 And Not *Open\i : ProcedureReturn #False : EndIf
+  Protected key.s = Str(ID)
+  Protected isOpenNow.b = Bool(*Open\i <> 0)
+  Protected wasOpen.b = Bool(nfDrawerPrevOpen(key) <> 0)
+  Protected justOpened.b = Bool(isOpenNow And Not wasOpen)
+  nfDrawerPrevOpen(key) = isOpenNow
+
+  Protected target.f = isOpenNow
+  Protected slide.f = Neon_Animate("nfdrw:" + key, target, 18.0, target)
+  If slide <= 0.01 And Not isOpenNow : ProcedureReturn #False : EndIf
 
   Protected dw.f = nfMin(Width, Util_BaseWidth * 0.85)
   Protected dx.f = -dw * (1.0 - slide)
 
   nfDrawerOpen = #True
   nfDrawerBlock = #True
+  nfDrawerJustOpened = justOpened
   *nfDrawerOpenPtr = *Open
   nfDrawerX = dx : nfDrawerY = 0.0 : nfDrawerW = dw
 
-  If *Open\i
+  If isOpenNow And Not justOpened
     If Neon_KeyCode = #PB_Shortcut_Escape
-      *Open\i = 0 : Neon_KeyCode = 0
+      *Open\i = 0 : nfDrawerPrevOpen(key) = 0 : Neon_KeyCode = 0
     ElseIf Neon_MouseClicked And Neon_MX > dx + dw
-      *Open\i = 0
+      *Open\i = 0 : nfDrawerPrevOpen(key) = 0
     EndIf
   EndIf
 
@@ -369,11 +381,12 @@ Procedure.b NeonF_DrawerItem(Label.s, Icon.i = 0, Selected.b = #False, Badge.s =
     badgeW + Neon_S(16.0)
   EndIf
   Neon_Text(*f, tx, iy + (ih - lh) * 0.5, Neon_FitText(*f, Label, iw - (tx - ix) - Neon_S(12.0) - badgeW), fr, fg, fb)
-  ProcedureReturn Bool(over And Neon_MouseClicked)
+  ProcedureReturn Bool(over And Neon_MouseClicked And Not nfDrawerJustOpened)
 EndProcedure
 
 Procedure NeonF_DrawerEnd()
   nfDrawerOpen = #False
+  nfDrawerJustOpened = #False
   *nfDrawerOpenPtr = 0
 EndProcedure
 
@@ -716,9 +729,15 @@ Procedure.b NeonF_BottomSheetBegin(ID.i, *Open.Integer, Height.f = 260.0, Title.
   If Not *Open : ProcedureReturn #False : EndIf
   nfEnsureTheme()
   Protected *T.NeonFTheme = @NeonF_Theme
-  Protected target.f = Bool(*Open\i <> 0)
-  Protected slide.f = Neon_Animate("nfsht:" + Str(ID), target, 18.0, target)
-  If slide <= 0.01 And Not *Open\i : ProcedureReturn #False : EndIf
+  Protected key.s = Str(ID)
+  Protected isOpenNow.b = Bool(*Open\i <> 0)
+  Protected wasOpen.b = Bool(nfSheetPrevOpen(key) <> 0)
+  Protected justOpened.b = Bool(isOpenNow And Not wasOpen)
+  nfSheetPrevOpen(key) = isOpenNow
+
+  Protected target.f = isOpenNow
+  Protected slide.f = Neon_Animate("nfsht:" + key, target, 18.0, target)
+  If slide <= 0.01 And Not isOpenNow : ProcedureReturn #False : EndIf
 
   Protected sw.f = nfMin(Util_BaseWidth - Neon_S(48.0), Neon_S(680.0))
   Protected sh.f = nfMin(Height, Util_BaseHeight * 0.82)
@@ -731,11 +750,11 @@ Procedure.b NeonF_BottomSheetBegin(ID.i, *Open.Integer, Height.f = 260.0, Title.
   *nfSheetOpenPtr = *Open
   NeonF_SheetX = sx : NeonF_SheetY = sy : NeonF_SheetW = sw : NeonF_SheetH = sh
 
-  If *Open\i And Modal
+  If isOpenNow And Modal And Not justOpened
     If Neon_KeyCode = #PB_Shortcut_Escape
-      *Open\i = 0 : Neon_KeyCode = 0
+      *Open\i = 0 : nfSheetPrevOpen(key) = 0 : Neon_KeyCode = 0
     ElseIf Neon_MouseClicked And Not Neon_Hit(sx, sy, sw, sh)
-      *Open\i = 0
+      *Open\i = 0 : nfSheetPrevOpen(key) = 0
     EndIf
   EndIf
 

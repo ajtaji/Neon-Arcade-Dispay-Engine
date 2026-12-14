@@ -27,7 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 
 MODULES = ["GlTypes.pbi", "GlUtilities.pbi", "GlSpriteFunctions.pbi", "GlMath.pbi", "GlFile.pbi",
            "GlClock.pbi", "GlMemoryWatch.pbi", "GlTiles.pbi", "GlPalette.pbi", "GlLayers.pbi",
-           "GlUI.pbi", "GlUIChrome.pbi", "GlUIFlutter.pbi", "GlUIFlutterNav.pbi", "GlUIFlutterExtra.pbi",
+           "GlUI.pbi", "GlUIChrome.pbi", "GlUIFlutter.pbi", "GlUIFlutterNav.pbi", "GlUIFlutterExtra.pbi", "GlUIFlutterPro.pbi",
            "Gl3D.pbi", "Gl3DMath.pbi", "Gl3DMesh.pbi",
            "Gl3DLoader.pbi", "Gl3DRender.pbi", "Gl3DAnimation.pbi", "GlNet.pbi"]
 

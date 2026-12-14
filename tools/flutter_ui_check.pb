@@ -584,6 +584,178 @@ NeonF_LayoutEnd()
 AssertTrue(Bool(Abs(lx2 - 0.0) < 0.01 And Abs(ly2 - 30.0) < 0.01 And Abs(lx3 - 70.0) < 0.01),
            "NeonF_LayoutWrap wraps cleanly onto next row")
 
+; ----------------------------------------------------------------------------
+; 6. Wave 3 checks: Drawer/BottomSheet opening-click regression + all 4 groups
+; ----------------------------------------------------------------------------
+Neon_ChromeReset() : NeonF_Reset()
+
+; 6a. REGRESSION: Opening Drawer & BottomSheet from a button click in the SAME frame
+;     after idle closed frames must NOT immediately dismiss them!
+Define regDrw.i = 0, regSht.i = 0
+; Idle frame while closed (animation initializes to 0.0)
+Neon_ChromeBeginFrame(0, 0, #False, 0, 0, 0, 0.016)
+NeonF_DrawerBegin(200, @regDrw, 280, "Menu")
+NeonF_BottomSheetBegin(201, @regSht, 220, "Sheet", #True)
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+
+; Frame with click at (30, 30) that sets regDrw = 1 (like hamburger button!)
+Neon_ChromeBeginFrame(30, 30, #True, 0, 0, 0, 0.004) ; 240 Hz dt!
+regDrw = 1
+If NeonF_DrawerBegin(200, @regDrw, 280, "Menu") : NeonF_DrawerEnd() : EndIf
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(regDrw = 1), "REGRESSION: Drawer stays open on opening click at 240Hz dt")
+
+; Same regression for BottomSheet opened from a button at y=200
+MouseUpFrame()
+Neon_ChromeBeginFrame(400, 200, #True, 0, 0, 0, 0.004)
+regSht = 1
+If NeonF_BottomSheetBegin(201, @regSht, 220, "Sheet", #True) : NeonF_BottomSheetEnd() : EndIf
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(regSht = 1), "REGRESSION: BottomSheet stays open on opening click at 240Hz dt")
+
+; 6b. FBO pixel proof: Shimmer & Frosted Glass Backdrop Blur
+Define *rt3.GLRenderTarget = GL_CreateRenderTarget(256, 256, #False)
+Define *px3 = AllocateMemory(256 * 256 * 4)
+GL_BeginRenderTarget(*rt3)
+Util_BaseWidth = 256 : Util_BaseHeight = 256
+GL_ViewportX = 0 : GL_ViewportY = 0 : GL_ViewportW = 256 : GL_ViewportH = 256
+glDisable_(#GL_SCISSOR_TEST)
+glClearColor_(0.0, 0.0, 0.0, 1.0) : glClear_(#GL_COLOR_BUFFER_BIT)
+; Sharp red/blue vertical split at x = 128
+NeonF_RoundRect(0, 0, 128, 128, 0, 1.0, 0.0, 0.0, 1.0)
+NeonF_RoundRect(128, 0, 128, 128, 0, 0.0, 0.0, 1.0, 1.0)
+; Frosted glass card over the split at (64, 20, 128, 88) blurs red and blue together at x=128!
+NeonF_GlassCard(64, 20, 128, 88, 16, 2.0, 0.10)
+; Shimmer bar at bottom
+NeonF_Shimmer(20, 160, 200, 30, 12)
+glPixelStorei_(#GL_PACK_ALIGNMENT, 1)
+glReadPixels_(0, 0, 256, 256, #GL_RGBA, #GL_UNSIGNED_BYTE, *px3)
+GL_EndRenderTarget(*rt3)
+
+; At seam (128, 64) under glass, both red and blue channels must be > 40 (blurred blend!)
+Define gRed.i = ReadPx(*px3, 256, 256, 128, 64, 0)
+Define gBlue.i = ReadPx(*px3, 256, 256, 128, 64, 2)
+AssertTrue(Bool(gRed > 40 And gBlue > 40), "NeonF_GlassCard blurs sharp seam underneath (R=" + Str(gRed) + " B=" + Str(gBlue) + ")")
+AssertTrue(Bool(ReadPx(*px3, 256, 256, 120, 175, 0) > 10), "NeonF_Shimmer renders lit rounded placeholder")
+FreeMemory(*px3)
+GL_FreeRenderTarget(*rt3)
+
+Util_BaseWidth = 1280 : Util_BaseHeight = 720
+GL_ViewportX = 0 : GL_ViewportY = 0 : GL_ViewportW = 1280 : GL_ViewportH = 720
+Neon_ChromeReset() : NeonF_Reset()
+
+; 6c. ScrollView wheel scrolling & offset
+Define svY.f = 0.0
+Neon_ChromeBeginFrame(150, 150, #False, -1, 0, 0, 0.05)
+NeonF_ScrollViewBegin(210, 100, 100, 200, 150, 500, @svY)
+Define gotOff.f = NeonF_ScrollOffsetY()
+NeonF_ScrollViewEnd() : NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(svY > 1.0 And Abs(gotOff - svY) < 0.01), "NeonF_ScrollView scrolls smoothly on wheel")
+
+; 6d. TreeView expand chevron toggle & node click
+Define trTop.i = 0, trExp.i = 0
+MouseUpFrame()
+; Chevron is at rx + 6 = 100+6+6 = 112..130, y = 106 + 6 = 112..130
+Neon_ChromeBeginFrame(120, 120, #True, 0, 0, 0, 0.016)
+NeonF_TreeBegin(211, 100, 100, 260, 180, 30, @trTop)
+NeonF_TreeNode("Root", 0, #True, @trExp)
+NeonF_TreeEnd() : NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(trExp = 1), "NeonF_TreeNode chevron click toggles expanded 0 -> 1")
+
+; 6e. SplitView drag ratio update
+Define spRat.f = 0.5
+MouseUpFrame()
+; Bar sits at x = 100 + (400 - 10) * 0.5 = 295..305
+Neon_ChromeBeginFrame(300, 150, #True, 0, 0, 0, 0.016)
+NeonF_SplitView(212, 100, 100, 400, 200, @spRat)
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+Neon_ChromeBeginFrame(200, 150, #True, 0, 0, 0, 0.016)
+Define spChg.b = NeonF_SplitView(212, 100, 100, 400, 200, @spRat)
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(spChg And spRat < 0.35 And NeonF_Split1W > 0 And NeonF_Split2W > 0), "NeonF_SplitView drag updates ratio & pane rects")
+
+; 6f. ReorderableList drag row 0 -> row 2
+Define rf.i = -1, rtI.i = -1, reoDone.b = #False
+MouseUpFrame()
+Neon_ChromeBeginFrame(150, 125, #True, 0, 0, 0, 0.016)
+NeonF_ReorderBegin(213, 100, 100, 240, 160, 40, 3)
+NeonF_ReorderItem(0, "A") : NeonF_ReorderItem(1, "B") : NeonF_ReorderItem(2, "C")
+NeonF_ReorderEnd() : NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+Neon_ChromeBeginFrame(150, 205, #True, 0, 0, 0, 0.016)
+NeonF_ReorderBegin(213, 100, 100, 240, 160, 40, 3)
+NeonF_ReorderItem(0, "A") : NeonF_ReorderItem(1, "B") : NeonF_ReorderItem(2, "C")
+NeonF_ReorderEnd() : NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+Neon_ChromeBeginFrame(150, 205, #False, 0, 0, 0, 0.016)
+NeonF_ReorderBegin(213, 100, 100, 240, 160, 40, 3)
+reoDone = NeonF_ReorderItem(0, "A", "", @rf, @rtI) : NeonF_ReorderItem(1, "B") : NeonF_ReorderItem(2, "C")
+NeonF_ReorderEnd() : NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(reoDone And rf = 0 And rtI = 2), "NeonF_ReorderItem reports drag 0 -> 2")
+
+; 6g. DismissibleRow drag > 38% width dismisses
+MouseUpFrame()
+Neon_ChromeBeginFrame(300, 120, #True, 0, 0, 0, 0.016)
+NeonF_DismissibleRow(214, 100, 100, 300, 44, "Mail")
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+Neon_ChromeBeginFrame(140, 120, #True, 0, 0, 0, 0.016)
+NeonF_DismissibleRow(214, 100, 100, 300, 44, "Mail")
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+Neon_ChromeBeginFrame(140, 120, #False, 0, 0, 0, 0.016)
+Define disRes.b = NeonF_DismissibleRow(214, 100, 100, 300, 44, "Mail")
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(disRes, "NeonF_DismissibleRow dismisses after swipe > 38% width")
+
+; 6h. RatingBar half-star click & ValidatedField & ComboBox
+Define rate.f = 0.0
+MouseUpFrame()
+; Star 2 (0-based) starts at x = 100 + 2 * (30 + 6) = 172; left half x=178 -> 2.5 stars!
+Neon_ChromeBeginFrame(178, 115, #True, 0, 0, 0, 0.016)
+Define rateChg.b = NeonF_RatingBar(215, 100, 100, 30, @rate, 5, #True)
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(rateChg And Abs(rate - 2.5) < 0.01), "NeonF_RatingBar half-star click sets 2.5 (" + StrF(rate, 1) + ")")
+
+Define vf.String : vf\s = "abc"
+NeonF_ValidatedField(216, 100, 200, 220, 40, @vf, "User", "", "Too short", "", 10)
+Define cbTxt.String : cbTxt\s = ""
+MouseUpFrame()
+; Click ComboBox chevron at right edge (300, 280)
+Neon_ChromeBeginFrame(300, 280, #True, 0, 0, 0, 0.016)
+NeonF_ComboBox(217, 100, 260, 220, 40, @cbTxt, "Vulkan|OpenGL|Metal", "API")
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(NeonF_OverlayBlocksMouse(), "NeonF_ComboBox chevron opens suggestions popup")
+
+; 6i. Flex Alignment, Expanded, Grid, Typography, Curves & 60Hz vs 240Hz Spring Physics
+Define fx1.f, fy1.f, fw1.f, fh1.f, fx2.f, fy2.f, fw2.f, fh2.f
+NeonF_LayoutFlexBegin(0, 0, 320, 40, 2, #False, #NEONF_ALIGN_START, 20, 0, 0)
+NeonF_LayoutExpanded(1.0, 3.0, @fx1, @fy1, @fw1, @fh1)
+NeonF_LayoutExpanded(2.0, 3.0, @fx2, @fy2, @fw2, @fh2)
+AssertTrue(Bool(Abs(fw1 - 100.0) < 0.1 And Abs(fw2 - 200.0) < 0.1 And Abs(fx2 - 120.0) < 0.1),
+           "NeonF_LayoutFlex + Expanded splits 300px in 1:2 ratio")
+
+NeonF_LayoutGrid(0, 0, 210, 200, 2, 10, 10, 0, 50)
+NeonF_LayoutGridNext(@fx1, @fy1, @fw1, @fh1)
+NeonF_LayoutGridNext(@fx2, @fy2, @fw2, @fh2)
+AssertTrue(Bool(Abs(fw1 - 100.0) < 0.1 And Abs(fx2 - 110.0) < 0.1 And Abs(fh2 - 50.0) < 0.1),
+           "NeonF_LayoutGrid computes 2-column geometry accurately")
+
+AssertTrue(NeonF_FontsInit(1.0), "NeonF_FontsInit builds M3 typography scale")
+AssertTrue(Bool(NeonF_FontOf(#NEONF_TYPE_DISPLAY) <> 0 And NeonF_FontOf(#NEONF_TYPE_BODY) <> 0), "NeonF_FontOf returns display & body fonts")
+AssertTrue(Bool(NeonF_Ease(#NEONF_CURVE_EASE_OUT_BACK, 0.7) > 1.0), "EaseOutBack overshoots past 1.0")
+AssertTrue(Bool(Abs(NeonF_Ease(#NEONF_CURVE_BOUNCE_OUT, 1.0) - 1.0) < 0.001), "BounceOut settles at 1.0")
+
+; Spring physics 60 Hz vs 240 Hz equivalence over 0.4s
+NeonF_Reset()
+For stepI = 1 To 24
+  Neon_DeltaTime = 1.0 / 60.0
+  Define sp60.f = NeonF_Spring("sp_test", 100.0, 260.0, 18.0, 0.0)
+Next
+NeonF_Reset()
+For stepI = 1 To 96
+  Neon_DeltaTime = 1.0 / 240.0
+  Define sp240.f = NeonF_Spring("sp_test", 100.0, 260.0, 18.0, 0.0)
+Next
+AssertTrue(Bool(Abs(sp60 - sp240) < 0.5 And sp240 > 85.0),
+           "NeonF_Spring sub-stepped physics matches at 60Hz (" + StrF(sp60, 2) + ") and 240Hz (" + StrF(sp240, 2) + ")")
+
 NeonF_Shutdown()
 
 If Fails = 0

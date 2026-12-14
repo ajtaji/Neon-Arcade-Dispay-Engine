@@ -77,6 +77,19 @@ Global ActiveStep.i = 1
 Global CarPage.i = 0
 Global BottomBarIdx.i = 0
 
+; Screen 5 states (Pro, Glass, ScrollView, Tree, Split, Reorder, Dismiss, Rating, Combo)
+Global ScrollViewY.f = 0.0
+Global SplitRatio.f = 0.45
+Global TreeTop.i = 0, TreeExpA.i = 1, TreeExpB.i = 1, TreeSel.i = 2
+Global Dim ReoItems.s(3)
+ReoItems(0) = "1. Curved SDF Shaders" : ReoItems(1) = "2. Material 3 Tonal Themes"
+ReoItems(2) = "3. Spring Physics & Glass" : ReoItems(3) = "4. Auto-Layout & ScrollView"
+Global DisAlive1.b = #True, DisAlive2.b = #True
+Global StarRating.f = 4.5
+Global ComboTxt.String, ComboCaret.i = 0 : ComboTxt\s = "OpenGL 3.3"
+Global ValField.String, ValCaret.i = 0 : ValField\s = "Short"
+Global SpringPop.b = #False
+
 Procedure CreateProceduralAvatarTex()
   Protected *buf = AllocateMemory(64 * 64 * 4)
   Protected x.i, y.i, *p.Ascii
@@ -369,6 +382,99 @@ Procedure DrawCurvesScreen(ox.f, oy.f)
   Neon_TextCentre(*Neon_FontSmall, ox + 890, 220, oy + 266, "Leaf shape (28, 6, 28, 6)", *T\OnPrimaryContR, *T\OnPrimaryContG, *T\OnPrimaryContB)
 EndProcedure
 
+Procedure DrawProScreen(ox.f, oy.f)
+  Protected *T.NeonFTheme = @NeonF_Theme
+  Protected i.i, fromI.i, toI.i
+
+  ; Top-left: Frosted Glass Backdrop Blur + Material 3 Typography + Spring Bounce
+  NeonF_Card(ox, oy, 566, 260, "Frosted Glass Blur, M3 Typography & Spring", #NEONF_CARD_FILLED, 0.0, SliderRad)
+  ; Colorful backdrop circles behind the glass card
+  NeonF_ClipRoundBegin(ox + 16, oy + 58, 534, 186, 16)
+  NeonF_RoundRectGrad(ox + 16, oy + 58, 534, 186, 16, *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 0.9,
+                      *T\TertiaryR, *T\TertiaryG, *T\TertiaryB, 0.9, #True)
+  NeonF_Circle(ox + 110, oy + 120, 68, 1.0, 0.35, 0.55, 0.9)
+  NeonF_Circle(ox + 340, oy + 185, 76, 0.25, 0.92, 0.72, 0.9)
+  NeonF_Circle(ox + 490, oy + 100, 56, 1.0, 0.85, 0.25, 0.9)
+
+  Protected spOff.f = NeonF_Spring("gal_sp", Bool(SpringPop) * 26.0, 320.0, 14.0, 0.0)
+  NeonF_GlassCard(ox + 42 + spOff, oy + 78, 310, 144, 20, 1.6, 0.32)
+  NeonF_Text(#NEONF_TYPE_HEADLINE, ox + 62 + spOff, oy + 92, "Frosted Glass")
+  NeonF_Text(#NEONF_TYPE_BODY, ox + 62 + spOff, oy + 128, "Real GPU backdrop blur + M3 type")
+  If NeonF_Button(ox + 62 + spOff, oy + 164, 150, 38, "Spring Bounce!", #NEONF_BTN_FILLED)
+    SpringPop ! 1 : StatusMsg = "Triggered harmonic spring!"
+  EndIf
+  NeonF_ClipRoundEnd()
+
+  ; Bottom-left: Resizable SplitView (TreeView | ScrollView with Shimmer & Rating)
+  NeonF_SplitView(700, ox, oy + 276, 566, 310, @SplitRatio, #False, 0.28, 0.72)
+
+  NeonF_TreeBegin(701, NeonF_Split1X, NeonF_Split1Y, NeonF_Split1W, NeonF_Split1H, 30, @TreeTop, #NEONF_CARD_ELEVATED)
+  If NeonF_TreeNode("src", 0, #True, @TreeExpA, Bool(TreeSel = 0), #NEONF_ICON_FOLDER) : TreeSel = 0 : EndIf
+  If TreeExpA
+    If NeonF_TreeNode("GlUIFlutter.pbi", 1, #False, 0, Bool(TreeSel = 1), #NEONF_ICON_FILE) : TreeSel = 1 : EndIf
+    If NeonF_TreeNode("GlUIFlutterPro.pbi", 1, #False, 0, Bool(TreeSel = 2), #NEONF_ICON_FILE) : TreeSel = 2 : EndIf
+  EndIf
+  If NeonF_TreeNode("examples", 0, #True, @TreeExpB, Bool(TreeSel = 3), #NEONF_ICON_FOLDER) : TreeSel = 3 : EndIf
+  If TreeExpB
+    If NeonF_TreeNode("FlutterGallery.pb", 1, #False, 0, Bool(TreeSel = 4), #NEONF_ICON_PLAY) : TreeSel = 4 : EndIf
+  EndIf
+  NeonF_TreeEnd()
+
+  NeonF_ScrollViewBegin(702, NeonF_Split2X, NeonF_Split2Y, NeonF_Split2W, NeonF_Split2H, 420, @ScrollViewY, 14)
+  Protected svY.f = NeonF_Split2Y + 14 - NeonF_ScrollOffsetY()
+  NeonF_Text(#NEONF_TYPE_TITLE, NeonF_Split2X + 14, svY, "ScrollView")
+  NeonF_Text(#NEONF_TYPE_LABEL, NeonF_Split2X + 14, svY + 28, "Scroll wheel inside this pane!", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
+  NeonF_Shimmer(NeonF_Split2X + 14, svY + 56, NeonF_Split2W - 44, 18, 9)
+  NeonF_Shimmer(NeonF_Split2X + 14, svY + 82, (NeonF_Split2W - 44) * 0.72, 14, 7)
+  NeonF_Text(#NEONF_TYPE_LABEL, NeonF_Split2X + 14, svY + 114, "Star Rating: " + StrF(StarRating, 1))
+  If NeonF_RatingBar(703, NeonF_Split2X + 14, svY + 136, 26, @StarRating, 5, #True)
+    StatusMsg = "Rated " + StrF(StarRating, 1) + " / 5"
+  EndIf
+  Protected gx.f, gy.f, gw.f, gh.f
+  NeonF_LayoutGrid(NeonF_Split2X + 14, svY + 182, NeonF_Split2W - 44, 210, 2, 10, 10, 0, 56)
+  For i = 1 To 6
+    NeonF_LayoutGridNext(@gx, @gy, @gw, @gh)
+    NeonF_RoundRect(gx, gy, gw, gh, 12, *T\SurfaceHighR, *T\SurfaceHighG, *T\SurfaceHighB)
+    Neon_TextCentre(*Neon_FontSmall, gx, gw, gy + 20, "Grid #" + Str(i), *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
+  Next
+  NeonF_ScrollViewEnd()
+
+  ; Right column: Validated Field, ComboBox, ReorderableList & Swipe-to-Dismiss
+  NeonF_Card(ox + 584, oy, 566, 210, "Validation & Autocomplete ComboBox", #NEONF_CARD_ELEVATED, 2.0, SliderRad)
+  Protected errMsg.s = ""
+  If Len(ValField\s) < 6 : errMsg = "Must be at least 6 characters" : EndIf
+  NeonF_ValidatedField(704, ox + 602, oy + 66, 256, 42, @ValField, "Username", "Type 6+ chars", errMsg, "Looks good!", 16, #NEONF_FIELD_OUTLINED, @ValCaret)
+  NeonF_ComboBox(705, ox + 876, oy + 66, 256, 42, @ComboTxt, "OpenGL 3.3|OpenGL 4.6|Vulkan 1.3|Software SDF|Hardware Tile", "Renderer", "Pick or type...", @ComboCaret)
+  Neon_Text(*Neon_FontSmall, ox + 602, oy + 150, "Press Tab / Shift+Tab anywhere to test Material Keyboard Focus Halo!", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
+
+  ; Reorderable list
+  NeonF_ReorderBegin(706, ox + 584, oy + 224, 566, 186, 42, 4)
+  For i = 0 To 3
+    If NeonF_ReorderItem(i, ReoItems(i), "", @fromI, @toI)
+      Protected tmpS.s = ReoItems(fromI)
+      ReoItems(fromI) = ReoItems(toI) : ReoItems(toI) = tmpS
+      StatusMsg = "Reordered row " + Str(fromI + 1) + " -> " + Str(toI + 1)
+    EndIf
+  Next
+  NeonF_ReorderEnd()
+
+  ; Swipe-to-dismiss rows
+  NeonF_Card(ox + 584, oy + 424, 566, 162, "Swipe-to-Dismiss Rows (drag left or right)", #NEONF_CARD_OUTLINED, 0.0, SliderRad)
+  If DisAlive1
+    If NeonF_DismissibleRow(707, ox + 602, oy + 478, 530, 44, "Notification #1 - Drag me sideways", "Release past 38% to dismiss", "DELETE")
+      DisAlive1 = #False : NeonF_SnackBarShow("Dismissed Notification #1", "UNDO", 3.0)
+    EndIf
+  EndIf
+  If DisAlive2
+    If NeonF_DismissibleRow(708, ox + 602, oy + 530, 530, 44, "Notification #2 - Smooth spring return", "Short drag springs right back", "ARCHIVE", #NEONF_BADGE_SUCCESS)
+      DisAlive2 = #False : NeonF_SnackBarShow("Archived Notification #2", "UNDO", 3.0, #NEONF_BADGE_SUCCESS)
+    EndIf
+  EndIf
+  If Not DisAlive1 And Not DisAlive2
+    If NeonF_Button(ox + 602, oy + 492, 180, 40, "Restore Rows", #NEONF_BTN_TONAL) : DisAlive1 = #True : DisAlive2 = #True : EndIf
+  EndIf
+EndProcedure
+
 ; --- Window setup ---
 GL_HostPrepare()
 Gadget = OpenGLWindow("Neon Arcade - Complete Flutter-Style UI Gallery", #FG_W, #FG_H,
@@ -382,6 +488,7 @@ If Not Neon_UseFaceSet(#NEON_FACES_OPEN, FontDir)
   Neon_UseFaceSet(#NEON_FACES_WINDOWS)
 EndIf
 Neon_ChromeFonts(1.0)
+NeonF_FontsInit(1.0)
 NeonF_ThemeDark()
 NeonF_Init()
 CreateProceduralAvatarTex()
@@ -425,6 +532,7 @@ Repeat
 
   Neon_ChromeBeginFrame(WindowMouseX(Util_MainWindowID), WindowMouseY(Util_MainWindowID), MouseDown, Wheel, KeyCode, KeyChar, dt)
   If GL_KeyHeld(#GL_Key_Control) : Neon_KeyCtrl = #True : EndIf
+  NeonF_KeyboardNav(dt)
 
   ; Top Material AppBar
   Define leadClick.i = 0
@@ -437,9 +545,9 @@ Repeat
   If barAct = 3 : NeonF_PopupOpen(900, 1044, 68, 220) : EndIf
 
   ; Left NavigationRail
-  ActiveScreen = NeonF_NavRail(1, 16, 76, 86, 628, "Controls|Forms|Pickers|Overlays|Curves",
+  ActiveScreen = NeonF_NavRail(1, 16, 76, 86, 628, "Controls|Forms|Pickers|Overlays|Curves|Pro+Glass",
                                Str(#NEONF_ICON_SETTINGS) + "|" + Str(#NEONF_ICON_FILE) + "|" +
-                               Str(#NEONF_ICON_STAR) + "|" + Str(#NEONF_ICON_HOME) + "|" + Str(#NEONF_ICON_EYE),
+                               Str(#NEONF_ICON_STAR) + "|" + Str(#NEONF_ICON_HOME) + "|" + Str(#NEONF_ICON_EYE) + "|" + Str(#NEONF_ICON_PLAY),
                                ActiveScreen, #False)
 
   Select ActiveScreen
@@ -448,16 +556,18 @@ Repeat
     Case 2 : DrawPickersScreen(114, 76)
     Case 3 : DrawOverlaysScreen(114, 76)
     Case 4 : DrawCurvesScreen(114, 76)
+    Case 5 : DrawProScreen(114, 76)
   EndSelect
 
   ; Slide-in NavigationDrawer
   If NeonF_DrawerBegin(910, @DrawerOpen, 290, "NeonF Gallery", "Material 3 Curved Kit")
     NeonF_DrawerSection("SCREENS")
     If NeonF_DrawerItem("Controls & Theme", #NEONF_ICON_SETTINGS, Bool(ActiveScreen = 0)) : ActiveScreen = 0 : DrawerOpen = 0 : EndIf
-    If NeonF_DrawerItem("Forms & DataTable", #NEONF_ICON_FILE, Bool(ActiveScreen = 1), "NEW") : ActiveScreen = 1 : DrawerOpen = 0 : EndIf
+    If NeonF_DrawerItem("Forms & DataTable", #NEONF_ICON_FILE, Bool(ActiveScreen = 1)) : ActiveScreen = 1 : DrawerOpen = 0 : EndIf
     If NeonF_DrawerItem("Date / Time / Color", #NEONF_ICON_STAR, Bool(ActiveScreen = 2)) : ActiveScreen = 2 : DrawerOpen = 0 : EndIf
     If NeonF_DrawerItem("Nav & Overlays", #NEONF_ICON_HOME, Bool(ActiveScreen = 3)) : ActiveScreen = 3 : DrawerOpen = 0 : EndIf
     If NeonF_DrawerItem("Curves & 31 Icons", #NEONF_ICON_EYE, Bool(ActiveScreen = 4)) : ActiveScreen = 4 : DrawerOpen = 0 : EndIf
+    If NeonF_DrawerItem("Pro, Glass & Scroll", #NEONF_ICON_PLAY, Bool(ActiveScreen = 5), "NEW") : ActiveScreen = 5 : DrawerOpen = 0 : EndIf
     NeonF_DrawerSection("APPEARANCE")
     If NeonF_DrawerItem(StringField("Switch to Dark|Switch to Light", DarkMode + 1, "|"), #NEONF_ICON_REFRESH)
       DarkMode ! 1 : DrawerOpen = 0

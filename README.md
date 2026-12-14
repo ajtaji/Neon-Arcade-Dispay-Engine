@@ -526,19 +526,26 @@ Found while working out the gallery's expected values; each is a fault, fixed wh
 kit without changing any existing drawing or UI code. Programs can use standard Neon UI, curved `NeonF_` UI, or
 mix both in the same window.
 
-- **SDF GPU primitives (GLSL 1.40):** analytically anti-aliased rounded rectangles (`NeonF_RoundRect`,
+- **SDF GPU primitives & clipping (GLSL 1.40):** analytically anti-aliased rounded rectangles (`NeonF_RoundRect`,
   `NeonF_RoundRect4`), gradients (`NeonF_RoundRectGrad`), crisp inner borders (`NeonF_RoundBorder`), two-layer soft
   elevation shadows (`NeonF_Shadow`), circles, rings, rounded-cap arcs (`NeonF_Circle`, `NeonF_Ring`, `NeonF_Arc`),
-  vector segments and icons (`NeonF_Segment`, `NeonF_Icon`), and rounded-clipped ink ripples
-  (`NeonF_RippleTrigger` / `NeonF_RippleDraw`).
+  vector segments and 31 built-in icons (`NeonF_Segment`, `NeonF_Icon`), rounded-clipped ink ripples
+  (`NeonF_RippleTrigger` / `NeonF_RippleDraw`), and nested rounded clipping (`NeonF_ClipRoundBegin` / `End`).
 - **Tonal themes:** `NeonF_ThemeDark()` (default), `NeonF_ThemeLight()`, and `NeonF_ThemeFromSeed(R, G, B, Dark)`
   derive a full Material 3 colour scheme (`NeonFTheme`) from any seed colour.
-- **Widgets:** `NeonF_Card`, `NeonF_Divider`, `NeonF_Badge`, `NeonF_Button` (filled, tonal, outlined, text,
-  elevated), `NeonF_FAB`, `NeonF_IconButton`, `NeonF_Switch`, `NeonF_Checkbox`, `NeonF_Radio`, `NeonF_Slider`,
-  `NeonF_Chip`, `NeonF_Segmented`, `NeonF_LinearProgress`, `NeonF_CircularProgress`, `NeonF_TextField` (outlined
-  and filled), `NeonF_TabBar`, `NeonF_Dropdown`, `NeonF_ScrollBarV` / `H`, `NeonF_ListBegin` / `Item` / `End`, and
-  `NeonF_DialogBegin` / `End`. Call `NeonF_OverlayEnd()` before `Neon_ChromeEndFrame()`, and `NeonF_Shutdown()`
-  before closing the OpenGL context.
-- **Gallery & check:** `examples/FlutterGallery.pb` showcases every widget, elevation level, theme seed and
-  coexistence with standard `GlUIChrome`. `python tools/flutter_ui_check.py` proves the shader, FBO pixels,
-  widget states, overlays, pad navigation and 60 Hz vs 240 Hz animation equivalence in an invisible window.
+- **Full widget kit (`GlUIFlutter.pbi` auto-includes `GlUIFlutterNav.pbi` and `GlUIFlutterExtra.pbi`):**
+  - *Surfaces & buttons:* `NeonF_Card`, `NeonF_Divider`, `NeonF_Badge`, `NeonF_Button`, `NeonF_FAB`, `NeonF_IconButton`
+  - *Selection & inputs:* `NeonF_Switch`, `NeonF_Checkbox`, `NeonF_Radio`, `NeonF_Slider`, `NeonF_RangeSlider`,
+    `NeonF_SpinBox`, `NeonF_Chip`, `NeonF_Segmented`, `NeonF_LinearProgress`, `NeonF_CircularProgress`,
+    `NeonF_TextField`, `NeonF_TextArea`, `NeonF_Dropdown`
+  - *Navigation & overlays:* `NeonF_AppBar`, `NeonF_NavRail`, `NeonF_NavBar`, `NeonF_DrawerBegin` / `Section` /
+    `Item` / `End`, `NeonF_PopupOpen` / `Begin` / `Item` / `Separator` / `End`, `NeonF_SearchBar`, `NeonF_Stepper`,
+    `NeonF_TabBar`, `NeonF_SnackBarShow` / `Action`, `NeonF_Tooltip`, `NeonF_BottomSheetBegin` / `End`,
+    `NeonF_Banner`, `NeonF_DialogBegin` / `End`
+  - *Pickers, data & layout:* `NeonF_DatePicker`, `NeonF_TimePicker`, `NeonF_ColorPicker`, `NeonF_ExpansionBegin` /
+    `End` / `Height`, `NeonF_TableBegin` / `Row` / `End`, `NeonF_ListBegin` / `Item` / `End`, `NeonF_ScrollBarV` /
+    `H`, `NeonF_Avatar`, `NeonF_Carousel`, and `NeonF_LayoutRow` / `Column` / `Wrap` / `Next` / `Space` / `End`.
+  Call `NeonF_OverlayEnd()` before `Neon_ChromeEndFrame()`, and `NeonF_Shutdown()` before closing the OpenGL context.
+- **Gallery & check:** `examples/FlutterGallery.pb` showcases all 5 screens of widgets, pickers, overlays, icons
+  and coexistence with standard `GlUIChrome`. `python tools/flutter_ui_check.py` proves the shader, FBO pixels,
+  all widgets, overlays, layout math, pad navigation and 60 Hz vs 240 Hz animation equivalence in an invisible window.

@@ -11,7 +11,7 @@ The optional curved Material-style UI kit (chapter 12 introduces it). Include it
 | `#NEONF_BADGE_PRIMARY`, `#NEONF_BADGE_TONAL`, `#NEONF_BADGE_SUCCESS`, `#NEONF_BADGE_WARNING`, `#NEONF_BADGE_ERROR` | 0 to 4 | the colour roles of `NeonF_Badge` |
 | `#NEONF_FIELD_OUTLINED`, `#NEONF_FIELD_FILLED` | 0, 1 | the two visual styles of `NeonF_TextField` |
 | `#NEONF_TABS_PILL`, `#NEONF_TABS_UNDERLINE` | 0, 1 | the two indicator styles of `NeonF_TabBar` |
-| `#NEONF_ICON_NONE`, `#NEONF_ICON_PLUS`, `#NEONF_ICON_CLOSE`, `#NEONF_ICON_CHECK`, `#NEONF_ICON_PLAY`, `#NEONF_ICON_EDIT`, `#NEONF_ICON_SEARCH`, `#NEONF_ICON_MENU`, `#NEONF_ICON_SETTINGS`, `#NEONF_ICON_CHEVRON_DOWN`, `#NEONF_ICON_CHEVRON_UP` | 0 to 10 | the built-in SDF vector icons drawn by `NeonF_Icon`, `NeonF_FAB` and `NeonF_IconButton` |
+| `#NEONF_ICON_NONE`, `#NEONF_ICON_PLUS`, `#NEONF_ICON_CLOSE`, `#NEONF_ICON_CHECK`, `#NEONF_ICON_PLAY`, `#NEONF_ICON_EDIT`, `#NEONF_ICON_SEARCH`, `#NEONF_ICON_MENU`, `#NEONF_ICON_SETTINGS`, `#NEONF_ICON_CHEVRON_DOWN`, `#NEONF_ICON_CHEVRON_UP`, `#NEONF_ICON_CHEVRON_LEFT`, `#NEONF_ICON_CHEVRON_RIGHT`, `#NEONF_ICON_BACK`, `#NEONF_ICON_FORWARD`, `#NEONF_ICON_HOME`, `#NEONF_ICON_FOLDER`, `#NEONF_ICON_FILE`, `#NEONF_ICON_SAVE`, `#NEONF_ICON_TRASH`, `#NEONF_ICON_STAR`, `#NEONF_ICON_HEART`, `#NEONF_ICON_REFRESH`, `#NEONF_ICON_INFO`, `#NEONF_ICON_WARNING`, `#NEONF_ICON_LOCK`, `#NEONF_ICON_EYE`, `#NEONF_ICON_VOLUME`, `#NEONF_ICON_DOWNLOAD`, `#NEONF_ICON_UPLOAD`, `#NEONF_ICON_MORE_VERT`, `#NEONF_ICON_MINUS` | 0 to 31 | the built-in SDF vector icons drawn by `NeonF_Icon`, `NeonF_FAB`, `NeonF_IconButton`, `NeonF_AppBar`, `NeonF_NavRail`, `NeonF_NavBar`, `NeonF_DrawerItem` and `NeonF_PopupItem` |
 | `#NEONF_LOG_ROUNDRECT`, `#NEONF_LOG_BORDER`, `#NEONF_LOG_SHADOW`, `#NEONF_LOG_CIRCLE`, `#NEONF_LOG_RING`, `#NEONF_LOG_ARC`, `#NEONF_LOG_SEGMENT`, `#NEONF_LOG_RIPPLE` | 1 to 8 | the primitive kinds recorded in `NeonF_Log()` |
 
 ## Globals
@@ -22,6 +22,7 @@ The optional curved Material-style UI kit (chapter 12 introduces it). Include it
 | `NeonF_LogOn` | `#True` while curved primitives are being recorded into `NeonF_Log()` |
 | `NeonF_Log()` | list of `NeonFLogEntry` records captured between `NeonF_LogStart` and `NeonF_LogStop` |
 | `NeonF_DialogX`, `NeonF_DialogY`, `NeonF_DialogW`, `NeonF_DialogH` | the animated bounding rectangle of the dialog currently open inside `NeonF_DialogBegin` / `NeonF_DialogEnd`, in canvas units |
+| `NeonF_SheetX`, `NeonF_SheetY`, `NeonF_SheetW`, `NeonF_SheetH` | the animated bounding rectangle of the bottom sheet currently open inside `NeonF_BottomSheetBegin` / `NeonF_BottomSheetEnd`, in canvas units |
 
 ## Structures
 
@@ -134,6 +135,14 @@ Draws an anti-aliased circular arc with rounded endcaps, starting at `StartAngle
 ### NeonF_Segment
 
 Draws an anti-aliased rounded-cap line segment from `(X1, Y1)` to `(X2, Y2)` with stroke width `Thickness`.
+
+### NeonF_ClipRoundBegin
+
+Pushes a rounded-rectangle clip region `(X, Y, W, H, Radius)` onto a stack of up to 8 nested levels. Applies smooth analytical SDF clipping to all `NeonF_` draws (even inside stencil-less render targets) and updates the hardware OpenGL stencil mask whenever stencil bits are available so text and sprites also clip cleanly to the curved corners. Pair every call with `NeonF_ClipRoundEnd`.
+
+### NeonF_ClipRoundEnd
+
+Pops the innermost rounded clip region pushed by `NeonF_ClipRoundBegin`, restoring the enclosing clip and scissor state.
 
 ### NeonF_Icon
 
@@ -248,3 +257,175 @@ Draws a dimmed scrim blocking pointer events to underlying widgets and a centred
 ### NeonF_DialogEnd
 
 Ends the modal dialog scope started by `NeonF_DialogBegin`.
+
+## App navigation, overlays and feedback
+
+### NeonF_AppBar
+
+Draws a curved top application bar with `Title`, optional `Subtitle`, optional leading icon button (`LeadIcon`, reporting clicks in `*LeadClicked\i`) and up to three trailing icon action buttons (`Action1` to `Action3`). Returns 1, 2 or 3 on the frame the matching action button is clicked, else 0.
+
+### NeonF_NavRail
+
+Draws a vertical Material 3 navigation rail from `"|"`-separated `Labels` and `Icons` (`#NEONF_ICON_*` numbers as text), compact or `Extended`, with an animated pill indicator. Returns the active destination index.
+
+### NeonF_NavBar
+
+Draws a horizontal bottom navigation bar from `"|"`-separated `Labels` and `Icons` with an animated pill indicator behind the selected icon. Returns the active destination index.
+
+### NeonF_DrawerBegin
+
+Slides a curved navigation drawer in from the left edge over a dimmed scrim while `*Open\i` is non-zero (clicking outside or pressing Escape sets `*Open\i` to 0). Returns `#True` while visible or animating so the caller can emit `NeonF_DrawerSection` / `NeonF_DrawerItem` rows and close with `NeonF_DrawerEnd`.
+
+### NeonF_DrawerSection
+
+Draws a subtle section heading inside an open `NeonF_DrawerBegin` / `NeonF_DrawerEnd` block.
+
+### NeonF_DrawerItem
+
+Draws a pill-highlighted navigation destination row with optional `Icon`, `Selected` state and trailing `Badge` inside a drawer. Returns `#True` on the frame clicked.
+
+### NeonF_DrawerEnd
+
+Ends the navigation drawer block started by `NeonF_DrawerBegin`.
+
+### NeonF_PopupOpen
+
+Opens the curved popup/context menu identified by `ID` at `(X, Y)` with width `Width`.
+
+### NeonF_PopupClose
+
+Closes any currently open `NeonF_Popup` menu.
+
+### NeonF_PopupIsOpen
+
+Returns `#True` if popup menu `ID` (or any popup when `ID < 0`) is open.
+
+### NeonF_PopupBegin
+
+Begins drawing the popup menu `ID` if open, clamping its elevated rounded card inside the canvas and dismissing on Escape or an outside click. Returns `#True` while open so the caller emits `NeonF_PopupItem` / `NeonF_PopupSeparator` calls and finishes with `NeonF_PopupEnd`.
+
+### NeonF_PopupItem
+
+Draws one selectable row inside an open popup menu with optional `Icon`, right-aligned `Shortcut` text, `Checked` mark and `Enabled` flag. Clicking closes the popup and returns `#True`.
+
+### NeonF_PopupSeparator
+
+Draws a horizontal divider line inside an open popup menu.
+
+### NeonF_PopupEnd
+
+Finishes the popup menu started by `NeonF_PopupBegin` and records its measured height for the next frame.
+
+### NeonF_SearchBar
+
+Draws a pill-shaped Material 3 search bar with a leading search icon, single-line editing on `*Query`, an automatic trailing clear button when non-empty and an optional `"|"`-separated `Suggestions` list filtered live in a floating popup rendered by `NeonF_OverlayEnd`. Returns `#True` when Return is pressed.
+
+### NeonF_Stepper
+
+Draws a horizontal multi-step wizard bar from `"|"`-separated `Steps`, marking completed steps with checkmarks and highlighting `ActiveStep`. When `Clickable` is `#True`, clicking any step returns its index.
+
+### NeonF_SnackBarShow
+
+Queues a floating rounded notification banner with `Message`, optional `ActionLabel`, auto-dismiss `Duration` (seconds, driven by `Neon_DeltaTime`) and colour `Style` (`#NEONF_BADGE_*`), rendered by `NeonF_OverlayEnd`.
+
+### NeonF_SnackBarAction
+
+Returns `#True` once on the frame the user clicked the active snackbar's action button.
+
+### NeonF_Tooltip
+
+Tracks pointer hover dwell time over `(X, Y, W, H)` under `Key` using `Neon_DeltaTime`; once hovered for at least `DelaySec` seconds, queues a compact rounded tooltip displaying `Text` to be drawn on top by `NeonF_OverlayEnd`, clamped inside the canvas.
+
+### NeonF_BottomSheetBegin
+
+Slides a top-rounded sheet (`RadiusExtraLarge`) up from the bottom edge with a pill drag handle and optional `Title`. When `Modal` is `#True`, draws a dimmed scrim that blocks underlying controls and dismisses on Escape or an outside click. Populates `NeonF_SheetX`, `NeonF_SheetY`, `NeonF_SheetW` and `NeonF_SheetH`, and returns `#True` while visible or animating.
+
+### NeonF_BottomSheetEnd
+
+Ends the bottom sheet block started by `NeonF_BottomSheetBegin`.
+
+### NeonF_Banner
+
+Draws an inline curved alert banner in `Style` (`#NEONF_BADGE_*`) with a leading status icon, `Message`, optional `ActionLabel` button (returns `#True` when clicked) and optional close icon (`*Dismissed\i` set to `#True` when clicked).
+
+## Advanced inputs, pickers, data and layout
+
+### NeonF_RangeSlider
+
+Draws a two-thumb curved slider updating `*Low\f` and `*High\f` within `MinVal` to `MaxVal` without crossing, dragging the nearer thumb smoothly even outside the track. Returns `#True` when either end changed.
+
+### NeonF_TextArea
+
+Draws a curved multi-line text input editing `#LF$`-separated lines in `*Text`, supporting click-to-line/column caret placement, Return newlines, `Ctrl+A`/`C`/`X`/`V`, vertical mouse-wheel scrolling and a vertical pill scrollbar (`*ScrollLine`). Returns `#True` when text changed.
+
+### NeonF_SpinBox
+
+Draws a pill numeric stepper (`- [ value ] +`) updating `*Value\f` in steps of `StepVal` clamped to `MinVal`..`MaxVal` with `Decimals` displayed digits and mouse-wheel support. Returns `#True` when changed.
+
+### NeonF_DatePicker
+
+Draws a curved Gregorian calendar card updating `*Year\i`, `*Month\i` and `*Day\i`, with previous/next month arrows, leap-year handling and circular day selection. Returns `#True` when the date changed.
+
+### NeonF_TimePicker
+
+Draws a curved Material 3 time picker with clickable hour/minute digital pills, AM/PM toggle (when `Use24H` is `#False`) and an interactive circular clock dial updating `*Hour\i` (0..23) and `*Minute\i` (0..59). Returns `#True` when the time changed.
+
+### NeonF_ColorPicker
+
+Draws a curved GPU-rendered HSV colour picker with a smooth 2D Saturation-Value square, a rainbow Hue bar, an optional checkerboard Alpha bar (when `*A` is non-zero), a live swatch and a hex readout. Updates `*R`, `*G`, `*B` (and `*A`) in 0..1 and returns `#True` when changed.
+
+### NeonF_ExpansionHeight
+
+Returns the current animated total height (header plus expanded body) of the expansion tile identified by `ID`, for stacking consecutive accordions smoothly.
+
+### NeonF_ExpansionBegin
+
+Draws a curved collapsible accordion card with `Title`, optional `Subtitle` and rotating chevron, toggling `*Expanded\i` on header click and smoothly animating body height up to `ContentH` inside a `NeonF_ClipRoundBegin` clip. Returns `#True` while expanded or animating so the caller draws inner content before `NeonF_ExpansionEnd`.
+
+### NeonF_ExpansionEnd
+
+Closes the rounded clip and finishes the expansion tile started by `NeonF_ExpansionBegin`.
+
+### NeonF_TableBegin
+
+Begins a curved data table with `"|"`-separated `Columns`, clickable sortable column headers (`*SortCol\i`, `*SortAsc\i`), mouse-wheel vertical scrolling (`*ScrollTop\i`) and clipping for `NeonF_TableRow` calls. Returns `#True` when the user clicked a header to change sort order.
+
+### NeonF_TableRow
+
+Draws one row of `"|"`-separated `Cells` inside `NeonF_TableBegin` / `NeonF_TableEnd` with alternating shading, hover tint and `Selected` pill highlight. Returns `#True` on the frame clicked.
+
+### NeonF_TableEnd
+
+Closes the table clip, records the row count for next frame's scroll range and draws the vertical pill scrollbar.
+
+### NeonF_Avatar
+
+Draws a smooth circular avatar centred at `CX`, `CY` of radius `Radius`: samples OpenGL texture `TextureID` inside an anti-aliased circle when non-zero, otherwise draws a tonal circle with centred `Initials`, plus an optional status indicator dot (`StatusStyle` `#NEONF_BADGE_*`, or `-1` for none).
+
+### NeonF_Carousel
+
+Draws a clipped horizontal deck of smoothly sliding gradient cards from `"|"`-separated `Titles` and `Subtitles`, with optional previous/next buttons (`ShowArrows`) and clickable animated pill page-indicator dots updating `*ActivePage\i`. Returns `#True` when the active page changed.
+
+### NeonF_LayoutRow
+
+Pushes a left-to-right auto-layout container onto the layout stack (up to 16 nested levels) with item spacing `Gap` and inner padding `Pad`.
+
+### NeonF_LayoutColumn
+
+Pushes a top-to-bottom auto-layout container onto the layout stack with item spacing `Gap` and inner padding `Pad`.
+
+### NeonF_LayoutWrap
+
+Pushes a left-to-right wrapping auto-layout container onto the layout stack that automatically starts a new row when the next item would exceed `W - Pad * 2`.
+
+### NeonF_LayoutNext
+
+Computes the next item's canvas position `(*OutX\f, *OutY\f)` from the current layout container on top of the stack and advances the layout cursor by `ItemW`, `ItemH` and the container's gap.
+
+### NeonF_LayoutSpace
+
+Advances the current layout container's cursor by `Amount` extra canvas units (horizontal in Row/Wrap, vertical in Column).
+
+### NeonF_LayoutEnd
+
+Pops the innermost layout container pushed by `NeonF_LayoutRow`, `NeonF_LayoutColumn` or `NeonF_LayoutWrap`.

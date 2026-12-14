@@ -59,8 +59,29 @@
 #NEONF_ICON_SEARCH   = 6
 #NEONF_ICON_MENU     = 7
 #NEONF_ICON_SETTINGS = 8
-#NEONF_ICON_CHEVRON_DOWN = 9
-#NEONF_ICON_CHEVRON_UP   = 10
+#NEONF_ICON_CHEVRON_DOWN  = 9
+#NEONF_ICON_CHEVRON_UP    = 10
+#NEONF_ICON_CHEVRON_LEFT  = 11
+#NEONF_ICON_CHEVRON_RIGHT = 12
+#NEONF_ICON_BACK          = 13
+#NEONF_ICON_FORWARD       = 14
+#NEONF_ICON_HOME          = 15
+#NEONF_ICON_FOLDER        = 16
+#NEONF_ICON_FILE          = 17
+#NEONF_ICON_SAVE          = 18
+#NEONF_ICON_TRASH         = 19
+#NEONF_ICON_STAR          = 20
+#NEONF_ICON_HEART         = 21
+#NEONF_ICON_REFRESH       = 22
+#NEONF_ICON_INFO          = 23
+#NEONF_ICON_WARNING       = 24
+#NEONF_ICON_LOCK          = 25
+#NEONF_ICON_EYE           = 26
+#NEONF_ICON_VOLUME        = 27
+#NEONF_ICON_DOWNLOAD      = 28
+#NEONF_ICON_UPLOAD        = 29
+#NEONF_ICON_MORE_VERT     = 30
+#NEONF_ICON_MINUS         = 31
 
 #NEONF_LOG_ROUNDRECT = 1
 #NEONF_LOG_BORDER    = 2
@@ -118,6 +139,7 @@ Global NeonF_Theme.NeonFTheme
 Global NeonF_LogOn.b = #False
 Global NewList NeonF_Log.NeonFLogEntry()
 Global NeonF_DialogX.f, NeonF_DialogY.f, NeonF_DialogW.f, NeonF_DialogH.f
+Global NeonF_SheetX.f, NeonF_SheetY.f, NeonF_SheetW.f, NeonF_SheetH.f
 
 ; ----------------------------------------------------------------------------
 ; INTERNAL STATE (lowercase nf* names are module-private)
@@ -143,12 +165,25 @@ Structure nfDropdownState
   ChangedID.i
 EndStructure
 
+Structure nfClipRect
+  X.f : Y.f : W.f : H.f : R.f
+  UsedStencil.b
+EndStructure
+
 Global nfError.s = ""
 Global nfThemeReady.b = #False
 Global nfProgram.l = 0, nfVAO.l = 0, nfVBO.l = 0
 Global *nfQuadBuf = 0
 Global nfLocMode.l = -1, nfLocHalfSize.l = -1, nfLocRadii.l = -1
 Global nfLocColorA.l = -1, nfLocColorB.l = -1, nfLocExtra.l = -1
+Global nfLocCenter.l = -1, nfLocClipRect.l = -1, nfLocClipRadius.l = -1, nfLocTex.l = -1
+Global Dim nfClipStack.nfClipRect(7)
+Global nfClipDepth.i = 0
+
+Declare.b nfNavBlocksMouse()
+Declare nfOverlayFlushNav()
+Declare nfResetNav()
+Declare nfResetExtra()
 
 Global Dim nfRipples.nfRipple(15)
 Global nfClock.f = 0.0
@@ -400,16 +435,20 @@ Procedure.s nfVertexSource()
                   "#extension GL_ARB_explicit_attrib_location : enable" + #LF$ +
                   "layout (location = 0) in vec2 aNdc;" + #LF$ +
                   "layout (location = 1) in vec2 aLocal;" + #LF$ +
+                  "uniform vec2 uCenter;" + #LF$ +
                   "out vec2 vLocal;" + #LF$ +
+                  "out vec2 vCanvas;" + #LF$ +
                   "void main() {" + #LF$ +
                   "  gl_Position = vec4(aNdc, 0.0, 1.0);" + #LF$ +
                   "  vLocal = aLocal;" + #LF$ +
+                  "  vCanvas = uCenter + aLocal;" + #LF$ +
                   "}" + #LF$
 EndProcedure
 
 Procedure.s nfFragmentSource()
   ProcedureReturn "#version 140" + #LF$ +
                   "in vec2 vLocal;" + #LF$ +
+                  "in vec2 vCanvas;" + #LF$ +
                   "out vec4 FragColor;" + #LF$ +
                   "uniform int uMode;" + #LF$ +
                   "uniform vec2 uHalfSize;" + #LF$ +
@@ -417,13 +456,36 @@ Procedure.s nfFragmentSource()
                   "uniform vec4 uColorA;" + #LF$ +
                   "uniform vec4 uColorB;" + #LF$ +
                   "uniform vec4 uExtra;" + #LF$ +
+                  "uniform vec4 uClipRect;" + #LF$ +
+                  "uniform float uClipRadius;" + #LF$ +
+                  "uniform sampler2D uTex;" + #LF$ +
                   "float sdRoundBox(vec2 p, vec2 b, vec4 r) {" + #LF$ +
                   "  vec2 rx = (p.x > 0.0) ? r.xy : r.zw;" + #LF$ +
                   "  float rad = (p.y > 0.0) ? rx.y : rx.x;" + #LF$ +
                   "  vec2 q = abs(p) - b + vec2(rad);" + #LF$ +
                   "  return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - rad;" + #LF$ +
                   "}" + #LF$ +
+                  "vec3 hsv2rgb(vec3 c) {" + #LF$ +
+                  "  vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);" + #LF$ +
+                  "  vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);" + #LF$ +
+                  "  return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);" + #LF$ +
+                  "}" + #LF$ +
                   "void main() {" + #LF$ +
+                  "  if (uMode == 5) {" + #LF$ +
+                  "    float d = sdRoundBox(vLocal, uHalfSize, uRadii);" + #LF$ +
+                  "    if (d > 0.0) discard;" + #LF$ +
+                  "    FragColor = vec4(1.0);" + #LF$ +
+                  "    return;" + #LF$ +
+                  "  }" + #LF$ +
+                  "  float clipMask = 1.0;" + #LF$ +
+                  "  if (uClipRadius >= 0.0) {" + #LF$ +
+                  "    vec2 cCenter = uClipRect.xy + uClipRect.zw * 0.5;" + #LF$ +
+                  "    float cd = sdRoundBox(vCanvas - cCenter, uClipRect.zw * 0.5, vec4(uClipRadius));" + #LF$ +
+                  "    float caa = max(fwidth(cd), 0.5);" + #LF$ +
+                  "    clipMask = 1.0 - smoothstep(-caa, caa, cd);" + #LF$ +
+                  "    if (clipMask <= 0.001) discard;" + #LF$ +
+                  "  }" + #LF$ +
+                  "  vec4 outCol = vec4(0.0);" + #LF$ +
                   "  if (uMode == 0) {" + #LF$ +
                   "    float d = sdRoundBox(vLocal, uHalfSize, uRadii);" + #LF$ +
                   "    float aa = max(fwidth(d), 0.5);" + #LF$ +
@@ -431,20 +493,20 @@ Procedure.s nfFragmentSource()
                   "    if (th > 0.0) {" + #LF$ +
                   "      float outerA = 1.0 - smoothstep(-aa, aa, d);" + #LF$ +
                   "      float innerA = smoothstep(-aa, aa, d + th);" + #LF$ +
-                  "      FragColor = vec4(uColorA.rgb, uColorA.a * outerA * innerA);" + #LF$ +
+                  "      outCol = vec4(uColorA.rgb, uColorA.a * outerA * innerA);" + #LF$ +
                   "    } else {" + #LF$ +
                   "      float t = (uExtra.y > 0.5) ? clamp((vLocal.x + uHalfSize.x) / max(uHalfSize.x * 2.0, 0.001), 0.0, 1.0)" + #LF$ +
                   "                                 : clamp((vLocal.y + uHalfSize.y) / max(uHalfSize.y * 2.0, 0.001), 0.0, 1.0);" + #LF$ +
                   "      vec4 col = mix(uColorA, uColorB, t);" + #LF$ +
                   "      float alpha = 1.0 - smoothstep(-aa, aa, d);" + #LF$ +
-                  "      FragColor = vec4(col.rgb, col.a * alpha);" + #LF$ +
+                  "      outCol = vec4(col.rgb, col.a * alpha);" + #LF$ +
                   "    }" + #LF$ +
                   "  } else if (uMode == 1) {" + #LF$ +
                   "    float d = sdRoundBox(vLocal, uHalfSize, uRadii);" + #LF$ +
                   "    float blur = max(uExtra.x, 1.0);" + #LF$ +
                   "    float x = max(d + blur * 0.35, 0.0) / blur;" + #LF$ +
                   "    float a = exp(-x * x * 1.8) * (1.0 - smoothstep(1.8, 2.25, x));" + #LF$ +
-                  "    FragColor = vec4(uColorA.rgb, uColorA.a * a);" + #LF$ +
+                  "    outCol = vec4(uColorA.rgb, uColorA.a * a);" + #LF$ +
                   "  } else if (uMode == 2) {" + #LF$ +
                   "    float R = uHalfSize.x;" + #LF$ +
                   "    float th = uExtra.x;" + #LF$ +
@@ -471,7 +533,7 @@ Procedure.s nfFragmentSource()
                   "    }" + #LF$ +
                   "    float aa = max(fwidth(d), 0.5);" + #LF$ +
                   "    float alpha = 1.0 - smoothstep(-aa, aa, d);" + #LF$ +
-                  "    FragColor = vec4(uColorA.rgb, uColorA.a * alpha);" + #LF$ +
+                  "    outCol = vec4(uColorA.rgb, uColorA.a * alpha);" + #LF$ +
                   "  } else if (uMode == 3) {" + #LF$ +
                   "    float dBox = sdRoundBox(vLocal, uHalfSize, uRadii);" + #LF$ +
                   "    float aa = max(fwidth(dBox), 0.5);" + #LF$ +
@@ -479,8 +541,8 @@ Procedure.s nfFragmentSource()
                   "    float dRip = length(vLocal - uExtra.xy) - uExtra.z;" + #LF$ +
                   "    float ripAA = max(uExtra.w, 2.0);" + #LF$ +
                   "    float ripA = 1.0 - smoothstep(-ripAA, ripAA, dRip);" + #LF$ +
-                  "    FragColor = vec4(uColorA.rgb, uColorA.a * clipA * ripA);" + #LF$ +
-                  "  } else {" + #LF$ +
+                  "    outCol = vec4(uColorA.rgb, uColorA.a * clipA * ripA);" + #LF$ +
+                  "  } else if (uMode == 4) {" + #LF$ +
                   "    vec2 a = uColorB.xy;" + #LF$ +
                   "    vec2 b = uColorB.zw;" + #LF$ +
                   "    vec2 pa = vLocal - a;" + #LF$ +
@@ -489,8 +551,35 @@ Procedure.s nfFragmentSource()
                   "    float d = length(pa - ba * h) - uExtra.x;" + #LF$ +
                   "    float aa = max(fwidth(d), 0.5);" + #LF$ +
                   "    float alpha = 1.0 - smoothstep(-aa, aa, d);" + #LF$ +
-                  "    FragColor = vec4(uColorA.rgb, uColorA.a * alpha);" + #LF$ +
+                  "    outCol = vec4(uColorA.rgb, uColorA.a * alpha);" + #LF$ +
+                  "  } else if (uMode == 6) {" + #LF$ +
+                  "    float d = (uExtra.x > 0.5) ? sdRoundBox(vLocal, uHalfSize, uRadii) : (length(vLocal) - uHalfSize.x);" + #LF$ +
+                  "    float aa = max(fwidth(d), 0.5);" + #LF$ +
+                  "    float alpha = 1.0 - smoothstep(-aa, aa, d);" + #LF$ +
+                  "    vec2 uv = (vLocal + uHalfSize) / max(uHalfSize * 2.0, vec2(0.001));" + #LF$ +
+                  "    if (uExtra.y > 0.5) uv.y = 1.0 - uv.y;" + #LF$ +
+                  "    vec4 tex = texture(uTex, clamp(uv, 0.0, 1.0));" + #LF$ +
+                  "    outCol = vec4(tex.rgb * uColorA.rgb, tex.a * uColorA.a * alpha);" + #LF$ +
+                  "  } else {" + #LF$ +
+                  "    float d = sdRoundBox(vLocal, uHalfSize, uRadii);" + #LF$ +
+                  "    float aa = max(fwidth(d), 0.5);" + #LF$ +
+                  "    float alpha = 1.0 - smoothstep(-aa, aa, d);" + #LF$ +
+                  "    vec2 uv = clamp((vLocal + uHalfSize) / max(uHalfSize * 2.0, vec2(0.001)), 0.0, 1.0);" + #LF$ +
+                  "    if (uExtra.y < 0.5) {" + #LF$ +
+                  "      vec3 rgb = hsv2rgb(vec3(uExtra.x, uv.x, 1.0 - uv.y));" + #LF$ +
+                  "      outCol = vec4(rgb, alpha);" + #LF$ +
+                  "    } else if (uExtra.y < 1.5) {" + #LF$ +
+                  "      vec3 rgb = hsv2rgb(vec3(uv.x, 1.0, 1.0));" + #LF$ +
+                  "      outCol = vec4(rgb, alpha);" + #LF$ +
+                  "    } else {" + #LF$ +
+                  "      vec2 cell = floor((vLocal + uHalfSize) / 6.0);" + #LF$ +
+                  "      float chk = mod(cell.x + cell.y, 2.0);" + #LF$ +
+                  "      vec3 bg = mix(vec3(0.32), vec3(0.55), chk);" + #LF$ +
+                  "      vec3 rgb = mix(bg, uColorA.rgb, uv.x);" + #LF$ +
+                  "      outCol = vec4(rgb, alpha);" + #LF$ +
+                  "    }" + #LF$ +
                   "  }" + #LF$ +
+                  "  FragColor = vec4(outCol.rgb, outCol.a * clipMask);" + #LF$ +
                   "}" + #LF$
 EndProcedure
 
@@ -567,13 +656,17 @@ Procedure.b NeonF_Init()
     ProcedureReturn #False
   EndIf
 
-  nfProgram     = prog
-  nfLocMode     = nfUniformLoc(prog, "uMode")
-  nfLocHalfSize = nfUniformLoc(prog, "uHalfSize")
-  nfLocRadii    = nfUniformLoc(prog, "uRadii")
-  nfLocColorA   = nfUniformLoc(prog, "uColorA")
-  nfLocColorB   = nfUniformLoc(prog, "uColorB")
-  nfLocExtra    = nfUniformLoc(prog, "uExtra")
+  nfProgram       = prog
+  nfLocMode       = nfUniformLoc(prog, "uMode")
+  nfLocHalfSize   = nfUniformLoc(prog, "uHalfSize")
+  nfLocRadii      = nfUniformLoc(prog, "uRadii")
+  nfLocColorA     = nfUniformLoc(prog, "uColorA")
+  nfLocColorB     = nfUniformLoc(prog, "uColorB")
+  nfLocExtra      = nfUniformLoc(prog, "uExtra")
+  nfLocCenter     = nfUniformLoc(prog, "uCenter")
+  nfLocClipRect   = nfUniformLoc(prog, "uClipRect")
+  nfLocClipRadius = nfUniformLoc(prog, "uClipRadius")
+  nfLocTex        = nfUniformLoc(prog, "uTex")
 
   *nfQuadBuf = AllocateMemory(6 * 4 * 4)
   glGenVertexArrays(1, @nfVAO)
@@ -610,11 +703,15 @@ Procedure NeonF_Reset()
   nfDragSliderID = 0 : nfDragScrollID = 0 : nfDragScrollGrab = 0.0
   nfDialogOpen = #False : nfDialogBlock = #False : nfDialogID = 0
   NeonF_DialogX = 0.0 : NeonF_DialogY = 0.0 : NeonF_DialogW = 0.0 : NeonF_DialogH = 0.0
+  NeonF_SheetX = 0.0 : NeonF_SheetY = 0.0 : NeonF_SheetW = 0.0 : NeonF_SheetH = 0.0
   nfDrop\Open = #False : nfDrop\ID = 0 : nfDrop\Scroll = 0 : nfDrop\Changed = #False : nfDrop\ChangedID = 0
   nfDropBlockLast = #False : nfDialogBlockLast = #False
+  nfClipDepth = 0
   nfListInside = #False
   ClearMap(nfListCount())
   ClearMap(nfTextScroll())
+  nfResetNav()
+  nfResetExtra()
 EndProcedure
 
 ; Submit a single SDF quad in canvas coordinates (Y down, Scaled against Util_BaseWidth/Height).
@@ -652,6 +749,15 @@ Procedure nfDrawQuad(qx.f, qy.f, qw.f, qh.f, cx.f, cy.f, Mode.i,
   glUniform4f(nfLocColorA, ar, ag, ab, aa)
   glUniform4f(nfLocColorB, br, bg, bb, ba)
   glUniform4f(nfLocExtra, e1, e2, e3, e4)
+  glUniform2f(nfLocCenter, cx, cy)
+  If nfClipDepth > 0 And Mode <> 5
+    Protected topC.i = nfClipDepth - 1
+    glUniform4f(nfLocClipRect, nfClipStack(topC)\X, nfClipStack(topC)\Y, nfClipStack(topC)\W, nfClipStack(topC)\H)
+    glUniform1f(nfLocClipRadius, nfClipStack(topC)\R)
+  Else
+    glUniform4f(nfLocClipRect, 0.0, 0.0, tw, th)
+    glUniform1f(nfLocClipRadius, -1.0)
+  EndIf
 
   glBindVertexArray(nfVAO)
   glBindBuffer(#GL_ARRAY_BUFFER, nfVBO)
@@ -773,6 +879,115 @@ Procedure NeonF_Segment(X1.f, Y1.f, X2.f, Y2.f, Thickness.f, R.f, G.f, B.f, A.f 
              R, G, B, A, X1 - cx, Y1 - cy, X2 - cx, Y2 - cy, halfTh, 0.0, 0.0, 0.0)
 EndProcedure
 
+; True rounded-rectangle clipping (up to 8 nested levels).
+; Uses smooth analytical SDF clipping on every NeonF_ draw (works even on
+; stencil-less FBOs), plus OpenGL stencil masking when the target has stencil
+; bits so text and sprites also clip cleanly to the curved corners.
+Procedure NeonF_ClipRoundBegin(X.f, Y.f, W.f, H.f, Radius.f)
+  If nfClipDepth >= 8 : ProcedureReturn : EndIf
+  Protected rad.f = nfClamp(Radius, 0.0, nfMin(nfMax(W, 0.0), nfMax(H, 0.0)) * 0.5)
+  Protected cx.f = X, cy.f = Y, cw.f = W, ch.f = H
+  If nfClipDepth > 0
+    Protected p.i = nfClipDepth - 1
+    Protected r1.f = nfMax(X, nfClipStack(p)\X), t1.f = nfMax(Y, nfClipStack(p)\Y)
+    Protected r2.f = nfMin(X + W, nfClipStack(p)\X + nfClipStack(p)\W)
+    Protected b2.f = nfMin(Y + H, nfClipStack(p)\Y + nfClipStack(p)\H)
+    cx = r1 : cy = t1 : cw = nfMax(r2 - r1, 0.0) : ch = nfMax(b2 - t1, 0.0)
+  EndIf
+
+  Protected stBits.l = 0
+  glGetIntegerv_(#GL_STENCIL_BITS, @stBits)
+  Protected useSt.b = Bool(stBits > 0)
+
+  nfClipStack(nfClipDepth)\X = cx
+  nfClipStack(nfClipDepth)\Y = cy
+  nfClipStack(nfClipDepth)\W = cw
+  nfClipStack(nfClipDepth)\H = ch
+  nfClipStack(nfClipDepth)\R = rad
+  nfClipStack(nfClipDepth)\UsedStencil = useSt
+  nfClipDepth + 1
+
+  Neon_ScissorSet(cx, cy, cw, ch)
+
+  If useSt
+    If nfClipDepth = 1
+      glEnable_(#GL_STENCIL_TEST)
+      glClearStencil_(0)
+      glClear_(#GL_STENCIL_BUFFER_BIT)
+    EndIf
+    glColorMask_(#GL_FALSE, #GL_FALSE, #GL_FALSE, #GL_FALSE)
+    glStencilMask_($FF)
+    glStencilFunc_(#GL_EQUAL, nfClipDepth - 1, $FF)
+    glStencilOp_(#GL_KEEP, #GL_KEEP, #GL_INCR)
+    nfDrawQuad(X - 1.0, Y - 1.0, W + 2.0, H + 2.0, X + W * 0.5, Y + H * 0.5,
+               5, W * 0.5, H * 0.5, rad, rad, rad, rad,
+               1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    glColorMask_(#GL_TRUE, #GL_TRUE, #GL_TRUE, #GL_TRUE)
+    glStencilMask_(0)
+    glStencilFunc_(#GL_EQUAL, nfClipDepth, $FF)
+    glStencilOp_(#GL_KEEP, #GL_KEEP, #GL_KEEP)
+  EndIf
+EndProcedure
+
+Procedure NeonF_ClipRoundEnd()
+  If nfClipDepth <= 0 : ProcedureReturn : EndIf
+  Protected top.i = nfClipDepth - 1
+  Protected useSt.b = nfClipStack(top)\UsedStencil
+  Protected ox.f = nfClipStack(top)\X, oy.f = nfClipStack(top)\Y
+  Protected ow.f = nfClipStack(top)\W, oh.f = nfClipStack(top)\H
+  Protected orad.f = nfClipStack(top)\R
+
+  If useSt
+    glColorMask_(#GL_FALSE, #GL_FALSE, #GL_FALSE, #GL_FALSE)
+    glStencilMask_($FF)
+    glStencilFunc_(#GL_EQUAL, nfClipDepth, $FF)
+    glStencilOp_(#GL_KEEP, #GL_KEEP, #GL_DECR)
+    nfDrawQuad(ox - 1.0, oy - 1.0, ow + 2.0, oh + 2.0, ox + ow * 0.5, oy + oh * 0.5,
+               5, ow * 0.5, oh * 0.5, orad, orad, orad, orad,
+               1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    glColorMask_(#GL_TRUE, #GL_TRUE, #GL_TRUE, #GL_TRUE)
+    glStencilMask_(0)
+  EndIf
+
+  nfClipDepth - 1
+  If nfClipDepth > 0
+    Protected p.i = nfClipDepth - 1
+    Neon_ScissorSet(nfClipStack(p)\X, nfClipStack(p)\Y, nfClipStack(p)\W, nfClipStack(p)\H)
+    If useSt
+      glStencilFunc_(#GL_EQUAL, nfClipDepth, $FF)
+      glStencilOp_(#GL_KEEP, #GL_KEEP, #GL_KEEP)
+    EndIf
+  Else
+    If useSt : glDisable_(#GL_STENCIL_TEST) : EndIf
+    Neon_ScissorClear()
+  EndIf
+EndProcedure
+
+; Private helper for circular/rounded textured draws (NeonF_Avatar).
+Procedure nfDrawTexturedCircle(CX.f, CY.f, Radius.f, TexID.l, R.f = 1.0, G.f = 1.0, B.f = 1.0, A.f = 1.0)
+  If Radius <= 0.0 Or TexID = 0 : ProcedureReturn : EndIf
+  If Not nfProgram : If Not NeonF_Init() : ProcedureReturn : EndIf : EndIf
+  Protected flipV.f = 0.0
+  CompilerIf #PB_Compiler_OS = #PB_OS_Windows
+    flipV = 1.0
+  CompilerEndIf
+  glUseProgram(nfProgram)
+  glActiveTexture(#GL_TEXTURE0)
+  glBindTexture_(#GL_TEXTURE_2D, TexID)
+  glUniform1i(nfLocTex, 0)
+  Protected pad.f = Radius + 2.0
+  nfDrawQuad(CX - pad, CY - pad, pad * 2.0, pad * 2.0, CX, CY,
+             6, Radius, Radius, 0.0, 0.0, 0.0, 0.0, R, G, B, A, 0.0, 0.0, 0.0, 0.0, 0.0, flipV, 0.0, 0.0)
+EndProcedure
+
+; Private helper for smooth GPU HSV picker quads (Mode 7).
+Procedure nfDrawHsvQuad(X.f, Y.f, W.f, H.f, Radius.f, Hue.f, SubMode.f, R.f = 1.0, G.f = 1.0, B.f = 1.0)
+  If W <= 0.0 Or H <= 0.0 : ProcedureReturn : EndIf
+  Protected rad.f = nfClamp(Radius, 0.0, nfMin(W, H) * 0.5)
+  nfDrawQuad(X - 1.0, Y - 1.0, W + 2.0, H + 2.0, X + W * 0.5, Y + H * 0.5,
+             7, W * 0.5, H * 0.5, rad, rad, rad, rad, R, G, B, 1.0, 0.0, 0.0, 0.0, 0.0, Hue, SubMode, 0.0, 0.0)
+EndProcedure
+
 ; Draw a crisp scalable SDF vector icon centered at (CX, CY).
 Procedure NeonF_Icon(Icon.i, CX.f, CY.f, Size.f, R.f, G.f, B.f, A.f = 1.0)
   If Icon = #NEONF_ICON_NONE Or Size <= 0.0 : ProcedureReturn : EndIf
@@ -811,6 +1026,100 @@ Procedure NeonF_Icon(Icon.i, CX.f, CY.f, Size.f, R.f, G.f, B.f, A.f = 1.0)
     Case #NEONF_ICON_CHEVRON_UP
       NeonF_Segment(CX - s * 0.55, CY + s * 0.22, CX, CY - s * 0.30, th, R, G, B, A)
       NeonF_Segment(CX, CY - s * 0.30, CX + s * 0.55, CY + s * 0.22, th, R, G, B, A)
+    Case #NEONF_ICON_CHEVRON_LEFT
+      NeonF_Segment(CX + s * 0.22, CY - s * 0.55, CX - s * 0.30, CY, th, R, G, B, A)
+      NeonF_Segment(CX - s * 0.30, CY, CX + s * 0.22, CY + s * 0.55, th, R, G, B, A)
+    Case #NEONF_ICON_CHEVRON_RIGHT
+      NeonF_Segment(CX - s * 0.22, CY - s * 0.55, CX + s * 0.30, CY, th, R, G, B, A)
+      NeonF_Segment(CX + s * 0.30, CY, CX - s * 0.22, CY + s * 0.55, th, R, G, B, A)
+    Case #NEONF_ICON_BACK
+      NeonF_Segment(CX - s * 0.62, CY, CX + s * 0.68, CY, th, R, G, B, A)
+      NeonF_Segment(CX - s * 0.10, CY - s * 0.54, CX - s * 0.65, CY, th, R, G, B, A)
+      NeonF_Segment(CX - s * 0.10, CY + s * 0.54, CX - s * 0.65, CY, th, R, G, B, A)
+    Case #NEONF_ICON_FORWARD
+      NeonF_Segment(CX - s * 0.68, CY, CX + s * 0.62, CY, th, R, G, B, A)
+      NeonF_Segment(CX + s * 0.10, CY - s * 0.54, CX + s * 0.65, CY, th, R, G, B, A)
+      NeonF_Segment(CX + s * 0.10, CY + s * 0.54, CX + s * 0.65, CY, th, R, G, B, A)
+    Case #NEONF_ICON_HOME
+      NeonF_Segment(CX - s * 0.72, CY - s * 0.05, CX, CY - s * 0.68, th, R, G, B, A)
+      NeonF_Segment(CX, CY - s * 0.68, CX + s * 0.72, CY - s * 0.05, th, R, G, B, A)
+      NeonF_Segment(CX - s * 0.50, CY - s * 0.18, CX - s * 0.50, CY + s * 0.65, th, R, G, B, A)
+      NeonF_Segment(CX + s * 0.50, CY - s * 0.18, CX + s * 0.50, CY + s * 0.65, th, R, G, B, A)
+      NeonF_Segment(CX - s * 0.50, CY + s * 0.65, CX + s * 0.50, CY + s * 0.65, th, R, G, B, A)
+    Case #NEONF_ICON_FOLDER
+      NeonF_RoundBorder(CX - s * 0.72, CY - s * 0.44, s * 1.44, s * 1.04, s * 0.18, th, R, G, B, A)
+      NeonF_Segment(CX - s * 0.62, CY - s * 0.52, CX - s * 0.12, CY - s * 0.52, th, R, G, B, A)
+    Case #NEONF_ICON_FILE
+      NeonF_RoundBorder(CX - s * 0.54, CY - s * 0.72, s * 1.08, s * 1.44, s * 0.16, th, R, G, B, A)
+      NeonF_Segment(CX - s * 0.28, CY - s * 0.16, CX + s * 0.28, CY - s * 0.16, th * 0.85, R, G, B, A)
+      NeonF_Segment(CX - s * 0.28, CY + s * 0.22, CX + s * 0.28, CY + s * 0.22, th * 0.85, R, G, B, A)
+    Case #NEONF_ICON_SAVE
+      NeonF_RoundBorder(CX - s * 0.66, CY - s * 0.66, s * 1.32, s * 1.32, s * 0.18, th, R, G, B, A)
+      NeonF_RoundBorder(CX - s * 0.36, CY - s * 0.66, s * 0.72, s * 0.46, s * 0.08, th * 0.85, R, G, B, A)
+      NeonF_RoundBorder(CX - s * 0.38, CY + s * 0.08, s * 0.76, s * 0.58, s * 0.10, th * 0.85, R, G, B, A)
+    Case #NEONF_ICON_TRASH
+      NeonF_Segment(CX - s * 0.64, CY - s * 0.46, CX + s * 0.64, CY - s * 0.46, th, R, G, B, A)
+      NeonF_Segment(CX - s * 0.24, CY - s * 0.68, CX + s * 0.24, CY - s * 0.68, th, R, G, B, A)
+      NeonF_RoundBorder(CX - s * 0.48, CY - s * 0.46, s * 0.96, s * 1.14, s * 0.16, th, R, G, B, A)
+      NeonF_Segment(CX - s * 0.16, CY - s * 0.18, CX - s * 0.16, CY + s * 0.42, th * 0.85, R, G, B, A)
+      NeonF_Segment(CX + s * 0.16, CY - s * 0.18, CX + s * 0.16, CY + s * 0.42, th * 0.85, R, G, B, A)
+    Case #NEONF_ICON_STAR
+      Protected stI.i, a1.f, a2.f, rOut.f = s * 0.76, rIn.f = s * 0.34
+      For stI = 0 To 4
+        a1 = -#PI * 0.5 + stI * (2.0 * #PI / 5.0)
+        a2 = a1 + (#PI / 5.0)
+        NeonF_Segment(CX + Cos(a1) * rOut, CY + Sin(a1) * rOut, CX + Cos(a2) * rIn, CY + Sin(a2) * rIn, th * 0.9, R, G, B, A)
+        NeonF_Segment(CX + Cos(a2) * rIn, CY + Sin(a2) * rIn, CX + Cos(a2 + #PI / 5.0) * rOut, CY + Sin(a2 + #PI / 5.0) * rOut, th * 0.9, R, G, B, A)
+      Next
+    Case #NEONF_ICON_HEART
+      NeonF_Circle(CX - s * 0.30, CY - s * 0.18, s * 0.32, R, G, B, A)
+      NeonF_Circle(CX + s * 0.30, CY - s * 0.18, s * 0.32, R, G, B, A)
+      NeonF_Segment(CX - s * 0.52, CY - s * 0.02, CX, CY + s * 0.62, s * 0.36, R, G, B, A)
+      NeonF_Segment(CX + s * 0.52, CY - s * 0.02, CX, CY + s * 0.62, s * 0.36, R, G, B, A)
+    Case #NEONF_ICON_REFRESH
+      NeonF_Arc(CX, CY, s * 0.68, th, -0.35, 4.85, R, G, B, A)
+      NeonF_Segment(CX + s * 0.42, CY - s * 0.64, CX + s * 0.64, CY - s * 0.24, th, R, G, B, A)
+      NeonF_Segment(CX + s * 0.22, CY - s * 0.26, CX + s * 0.64, CY - s * 0.24, th, R, G, B, A)
+    Case #NEONF_ICON_INFO
+      NeonF_Ring(CX, CY, s * 0.74, th, R, G, B, A)
+      NeonF_Circle(CX, CY - s * 0.30, th * 0.55, R, G, B, A)
+      NeonF_Segment(CX, CY - s * 0.02, CX, CY + s * 0.38, th, R, G, B, A)
+    Case #NEONF_ICON_WARNING
+      NeonF_Segment(CX, CY - s * 0.68, CX - s * 0.70, CY + s * 0.58, th, R, G, B, A)
+      NeonF_Segment(CX, CY - s * 0.68, CX + s * 0.70, CY + s * 0.58, th, R, G, B, A)
+      NeonF_Segment(CX - s * 0.70, CY + s * 0.58, CX + s * 0.70, CY + s * 0.58, th, R, G, B, A)
+      NeonF_Segment(CX, CY - s * 0.22, CX, CY + s * 0.14, th, R, G, B, A)
+      NeonF_Circle(CX, CY + s * 0.36, th * 0.55, R, G, B, A)
+    Case #NEONF_ICON_LOCK
+      NeonF_Arc(CX, CY - s * 0.22, s * 0.38, th, #PI, #PI, R, G, B, A)
+      NeonF_RoundBorder(CX - s * 0.54, CY - s * 0.14, s * 1.08, s * 0.84, s * 0.18, th, R, G, B, A)
+      NeonF_Circle(CX, CY + s * 0.28, th * 0.65, R, G, B, A)
+    Case #NEONF_ICON_EYE
+      NeonF_Arc(CX, CY + s * 0.38, s * 0.86, th, -#PI * 0.78, #PI * 0.56, R, G, B, A)
+      NeonF_Arc(CX, CY - s * 0.38, s * 0.86, th, #PI * 0.22, #PI * 0.56, R, G, B, A)
+      NeonF_Circle(CX, CY, s * 0.24, R, G, B, A)
+    Case #NEONF_ICON_VOLUME
+      NeonF_RoundRect(CX - s * 0.66, CY - s * 0.24, s * 0.36, s * 0.48, s * 0.08, R, G, B, A)
+      NeonF_Segment(CX - s * 0.32, CY - s * 0.20, CX + s * 0.06, CY - s * 0.54, th, R, G, B, A)
+      NeonF_Segment(CX - s * 0.32, CY + s * 0.20, CX + s * 0.06, CY + s * 0.54, th, R, G, B, A)
+      NeonF_Segment(CX + s * 0.06, CY - s * 0.54, CX + s * 0.06, CY + s * 0.54, th, R, G, B, A)
+      NeonF_Arc(CX + s * 0.12, CY, s * 0.52, th * 0.9, -0.75, 1.5, R, G, B, A)
+    Case #NEONF_ICON_DOWNLOAD
+      NeonF_Segment(CX, CY - s * 0.64, CX, CY + s * 0.24, th, R, G, B, A)
+      NeonF_Segment(CX - s * 0.38, CY - s * 0.08, CX, CY + s * 0.30, th, R, G, B, A)
+      NeonF_Segment(CX + s * 0.38, CY - s * 0.08, CX, CY + s * 0.30, th, R, G, B, A)
+      NeonF_Segment(CX - s * 0.60, CY + s * 0.60, CX + s * 0.60, CY + s * 0.60, th, R, G, B, A)
+    Case #NEONF_ICON_UPLOAD
+      NeonF_Segment(CX, CY + s * 0.28, CX, CY - s * 0.58, th, R, G, B, A)
+      NeonF_Segment(CX - s * 0.38, CY - s * 0.22, CX, CY - s * 0.62, th, R, G, B, A)
+      NeonF_Segment(CX + s * 0.38, CY - s * 0.22, CX, CY - s * 0.62, th, R, G, B, A)
+      NeonF_Segment(CX - s * 0.60, CY + s * 0.60, CX + s * 0.60, CY + s * 0.60, th, R, G, B, A)
+    Case #NEONF_ICON_MORE_VERT
+      NeonF_Circle(CX, CY - s * 0.48, th * 0.7, R, G, B, A)
+      NeonF_Circle(CX, CY, th * 0.7, R, G, B, A)
+      NeonF_Circle(CX, CY + s * 0.48, th * 0.7, R, G, B, A)
+    Case #NEONF_ICON_MINUS
+      NeonF_Segment(CX - s * 0.64, CY, CX + s * 0.64, CY, th, R, G, B, A)
   EndSelect
 EndProcedure
 
@@ -875,7 +1184,7 @@ EndProcedure
 Procedure.b NeonF_OverlayBlocksMouse()
   If Neon_MenuBlocksMouse() : ProcedureReturn #True : EndIf
   If nfDialogOpen : ProcedureReturn #False : EndIf  ; inside active modal dialog, widgets are interactive
-  If nfDialogBlockLast Or nfDropBlockLast : ProcedureReturn #True : EndIf
+  If nfDialogBlockLast Or nfDropBlockLast Or nfNavBlocksMouse() : ProcedureReturn #True : EndIf
   ProcedureReturn #False
 EndProcedure
 
@@ -2341,4 +2650,10 @@ Procedure NeonF_OverlayEnd()
       EndIf
     Next
   EndIf
+
+  nfOverlayFlushNav()
 EndProcedure
+
+; Auto-include navigation, overlay, picker, data and layout sub-modules
+XIncludeFile #PB_Compiler_FilePath + "GlUIFlutterNav.pbi"
+XIncludeFile #PB_Compiler_FilePath + "GlUIFlutterExtra.pbi"

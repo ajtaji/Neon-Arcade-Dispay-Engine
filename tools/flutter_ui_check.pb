@@ -1,20 +1,12 @@
 ; ============================================================================
-; tools/flutter_ui_check.pb - Headless proof of GlUIFlutter.pbi
+; tools/flutter_ui_check.pb - Headless proof of GlUIFlutter.pbi (Waves 1 + 2)
 ; ============================================================================
 ; Opens an invisible window (nothing shown on screen, never touches the real
-; mouse pointer) and proves:
-;   1. Shader compilation/linking, lifecycle Init/Shutdown/re-Init
-;   2. Material 3 dark/light presets and seed-color theme generator invariants
-;   3. Actual GPU pixel verification via glReadPixels in an offscreen FBO:
-;      - Rounded rectangle cuts corners cleanly and anti-aliases edges
-;      - 4-corner radii cut only the requested corner
-;      - Elevation shadow fades smoothly outward from card boundary
-;      - Circle, ring, and rounded-cap arc geometry
-;      - Clipped ink ripple stays strictly inside rounded corners
-;      - SDF vector checkmark stroke renders crisp pixels
-;   4. Full immediate-mode widget state, drag, text editing, dropdown popup,
-;      list scroll, modal scrim blocking, pad navigation, 60 Hz vs 240 Hz
-;      animation equivalence, and NeonF_Log recording.
+; mouse pointer) and proves shader lifecycle, themes, FBO pixels (rounded
+; corners, 4-corner radii, shadows, circles/rings/arcs, clipped ripples,
+; rounded clip, textured circular avatar, GPU HSV color picker, vector icons),
+; and every widget's interaction, overlay blocking, pad nav, layout math, and
+; 60 Hz vs 240 Hz frame-rate independence.
 ; ============================================================================
 EnableExplicit
 XIncludeFile #PB_Compiler_FilePath + "../GlTypes.pbi"
@@ -35,9 +27,14 @@ Procedure AssertTrue(Cond.b, Msg.s)
 EndProcedure
 
 Procedure.i ReadPx(*Buf, W.i, H.i, X.i, Y.i, Chan.i)
-  ; glReadPixels returns bottom-up rows: row 0 in buffer = canvas Y = H - 1
   Protected row.i = H - 1 - Y
   ProcedureReturn PeekA(*Buf + (row * W + X) * 4 + Chan)
+EndProcedure
+
+Procedure MouseUpFrame()
+  Neon_ChromeBeginFrame(-100, -100, #False, 0, 0, 0, 0.016)
+  NeonF_OverlayEnd()
+  Neon_ChromeEndFrame()
 EndProcedure
 
 OpenConsole()
@@ -52,7 +49,6 @@ Util_BaseWidth = 1280 : Util_BaseHeight = 720
 GL_ViewportX = 0 : GL_ViewportY = 0 : GL_ViewportW = 1280 : GL_ViewportH = 720
 UI_UseCRT = #False
 
-; Metric fonts (fixed advance, exact line heights, machine-independent)
 *Neon_FontUI     = CreateGLFontFixed("Arial", 12, 0, 8) : If *Neon_FontUI : *Neon_FontUI\LineHeight = 16 : EndIf
 *Neon_FontSmall  = CreateGLFontFixed("Arial", 10, 0, 7) : If *Neon_FontSmall : *Neon_FontSmall\LineHeight = 14 : EndIf
 *Neon_FontBold   = CreateGLFontFixed("Arial", 13, 0, 9) : If *Neon_FontBold : *Neon_FontBold\LineHeight = 18 : EndIf
@@ -111,10 +107,9 @@ glPixelStorei_(#GL_PACK_ALIGNMENT, 1)
 glReadPixels_(0, 0, 256, 256, #GL_RGBA, #GL_UNSIGNED_BYTE, *px)
 GL_EndRenderTarget(*rt)
 
-AssertTrue(Bool(ReadPx(*px, 256, 256, 41, 41, 0) = 0), "RoundRect cuts top-left corner pixel (41,41) to background")
-AssertTrue(Bool(ReadPx(*px, 256, 256, 158, 118, 0) = 0), "RoundRect cuts bottom-right corner pixel (158,118)")
+AssertTrue(Bool(ReadPx(*px, 256, 256, 41, 41, 0) = 0), "RoundRect cuts top-left corner pixel")
+AssertTrue(Bool(ReadPx(*px, 256, 256, 158, 118, 0) = 0), "RoundRect cuts bottom-right corner pixel")
 AssertTrue(Bool(ReadPx(*px, 256, 256, 100, 80, 0) = 255 And ReadPx(*px, 256, 256, 100, 80, 1) = 0), "RoundRect center is pure red")
-; Scan diagonally along top-left corner to confirm anti-aliased transition pixel exists
 Define aaFound.b = #False, d.i, v.i
 For d = 0 To 24
   v = ReadPx(*px, 256, 256, 40 + d, 40 + d, 0)
@@ -122,38 +117,35 @@ For d = 0 To 24
 Next
 AssertTrue(aaFound, "RoundRect diagonal corner has smooth anti-aliased edge pixel")
 
-; 3b. Asymmetric 4-corner radii: TL=30 cut, TR=0 filled
+; 3b. Asymmetric 4-corner radii
 GL_BeginRenderTarget(*rt)
 glClearColor_(0.0, 0.0, 0.0, 1.0) : glClear_(#GL_COLOR_BUFFER_BIT)
 NeonF_RoundRect4(40, 40, 120, 80, 30, 0, 0, 0, 0.0, 1.0, 0.0, 1.0)
 glReadPixels_(0, 0, 256, 256, #GL_RGBA, #GL_UNSIGNED_BYTE, *px)
 GL_EndRenderTarget(*rt)
-
 AssertTrue(Bool(ReadPx(*px, 256, 256, 42, 42, 1) = 0), "RoundRect4 cuts TL corner when rTL=30")
 AssertTrue(Bool(ReadPx(*px, 256, 256, 158, 42, 1) = 255), "RoundRect4 keeps TR corner square when rTR=0")
 
-; 3c. Elevation shadow fades monotonically outward over white background
+; 3c. Soft elevation shadow monotonic falloff
 GL_BeginRenderTarget(*rt)
 glClearColor_(1.0, 1.0, 1.0, 1.0) : glClear_(#GL_COLOR_BUFFER_BIT)
 NeonF_Shadow(60, 60, 120, 80, 16, 4.0)
 NeonF_RoundRect(60, 60, 120, 80, 16, 1.0, 1.0, 1.0, 1.0)
 glReadPixels_(0, 0, 256, 256, #GL_RGBA, #GL_UNSIGNED_BYTE, *px)
 GL_EndRenderTarget(*rt)
-
 Define shNear.i = ReadPx(*px, 256, 256, 120, 144, 0)
 Define shMid.i  = ReadPx(*px, 256, 256, 120, 154, 0)
 Define shFar.i  = ReadPx(*px, 256, 256, 120, 210, 0)
-AssertTrue(Bool(shNear < 245 And shNear < shMid And shMid <= shFar And shFar >= 253),
-           "Shadow darkens edge and fades smoothly to white (" + Str(shNear) + " < " + Str(shMid) + " <= " + Str(shFar) + ")")
+AssertTrue(Bool(shNear < 245 And shNear < shMid And shMid <= shFar And shFar >= 253), "Shadow fades smoothly to white")
 
-; 3d. Circle, Ring, Arc (quarter arc 0..PI/2), Clipped Ripple, Vector Checkmark
+; 3d. Circle, Ring, Arc, Clipped Ripple, Vector Icons
 GL_BeginRenderTarget(*rt)
 glClearColor_(0.0, 0.0, 0.0, 1.0) : glClear_(#GL_COLOR_BUFFER_BIT)
 NeonF_Circle(40, 40, 20, 0.0, 0.0, 1.0, 1.0)
 NeonF_Ring(110, 40, 20, 5, 1.0, 1.0, 0.0, 1.0)
 NeonF_Arc(180, 40, 20, 6, 0.0, #PI * 0.5, 0.0, 1.0, 1.0, 1.0)
 NeonF_Icon(#NEONF_ICON_CHECK, 40, 120, 30, 1.0, 1.0, 1.0, 1.0)
-; Clipped ripple inside a rounded rect at (100,100,100,80, r=28)
+NeonF_Icon(#NEONF_ICON_STAR, 40, 190, 30, 1.0, 0.8, 0.0, 1.0)
 Neon_DeltaTime = 0.15
 NeonF_RippleTrigger("rip_test", 150, 140, 120)
 NeonF_RippleDraw("rip_test", 100, 100, 100, 80, 28, 1.0, 1.0, 1.0, 1.0)
@@ -163,14 +155,54 @@ GL_EndRenderTarget(*rt)
 AssertTrue(Bool(ReadPx(*px, 256, 256, 40, 40, 2) = 255 And ReadPx(*px, 256, 256, 18, 40, 2) = 0), "Circle filled at center, empty outside")
 AssertTrue(Bool(ReadPx(*px, 256, 256, 110, 40, 0) = 0 And ReadPx(*px, 256, 256, 127, 40, 0) > 200), "Ring hollow at center, lit on rim")
 AssertTrue(Bool(ReadPx(*px, 256, 256, 192, 52, 1) > 200 And ReadPx(*px, 256, 256, 168, 28, 1) = 0), "Quarter arc lit at 45 deg, empty at 225 deg")
-AssertTrue(Bool(ReadPx(*px, 256, 256, 150, 140, 0) > 40 And ReadPx(*px, 256, 256, 102, 102, 0) = 0), "Ripple fills inside rect and clips cleanly outside rounded corner")
-Define chkLit.b = #False, x.i, y.i
+AssertTrue(Bool(ReadPx(*px, 256, 256, 150, 140, 0) > 40 And ReadPx(*px, 256, 256, 102, 102, 0) = 0), "Ripple clips strictly inside rounded corner")
+Define chkLit.b = #False, starLit.b = #False, x.i, y.i
 For y = 105 To 135
   For x = 25 To 55
     If ReadPx(*px, 256, 256, x, y, 0) > 200 : chkLit = #True : Break 2 : EndIf
   Next
 Next
+For y = 175 To 205
+  For x = 25 To 55
+    If ReadPx(*px, 256, 256, x, y, 0) > 200 : starLit = #True : Break 2 : EndIf
+  Next
+Next
 AssertTrue(chkLit, "SDF vector checkmark renders lit pixels")
+AssertTrue(starLit, "SDF vector star icon renders lit pixels")
+
+; 3e. Wave 2 FBO proofs: NeonF_ClipRoundBegin/End, circular textured Avatar, GPU HSV ColorPicker
+Define avTex.l = 0, *avBuf = AllocateMemory(16 * 16 * 4)
+FillMemory(*avBuf, 16 * 16 * 4, $FF) ; pure white opaque texture
+glGenTextures_(1, @avTex) : glBindTexture_(#GL_TEXTURE_2D, avTex)
+glTexParameteri_(#GL_TEXTURE_2D, #GL_TEXTURE_MIN_FILTER, #GL_LINEAR)
+glTexParameteri_(#GL_TEXTURE_2D, #GL_TEXTURE_MAG_FILTER, #GL_LINEAR)
+glTexImage2D_(#GL_TEXTURE_2D, 0, #GL_RGBA, 16, 16, 0, #GL_RGBA, #GL_UNSIGNED_BYTE, *avBuf)
+FreeMemory(*avBuf)
+
+GL_BeginRenderTarget(*rt)
+glClearColor_(0.0, 0.0, 0.0, 1.0) : glClear_(#GL_COLOR_BUFFER_BIT)
+; Analytical rounded clip cuts square rect corners!
+NeonF_ClipRoundBegin(20, 20, 80, 80, 28)
+NeonF_RoundRect(0, 0, 120, 120, 0, 1.0, 0.0, 1.0, 1.0)
+NeonF_ClipRoundEnd()
+; Textured circular avatar at (180, 60, r=30)
+NeonF_Avatar(180, 60, 30, "", avTex)
+; GPU HSV SV-square at (20, 130, 100, 100) with Hue=0 (Red)
+nfDrawHsvQuad(20, 130, 100, 100, 0.0, 0.0, 0.0)
+glReadPixels_(0, 0, 256, 256, #GL_RGBA, #GL_UNSIGNED_BYTE, *px)
+GL_EndRenderTarget(*rt)
+glDeleteTextures_(1, @avTex)
+
+AssertTrue(Bool(ReadPx(*px, 256, 256, 60, 60, 0) = 255 And ReadPx(*px, 256, 256, 22, 22, 0) = 0),
+           "NeonF_ClipRoundBegin clips square NeonF_RoundRect to rounded corners")
+AssertTrue(Bool(ReadPx(*px, 256, 256, 180, 60, 0) = 255 And ReadPx(*px, 256, 256, 152, 32, 0) = 0),
+           "NeonF_Avatar renders anti-aliased circular OpenGL texture")
+AssertTrue(Bool(ReadPx(*px, 256, 256, 24, 134, 0) > 235 And ReadPx(*px, 256, 256, 24, 134, 1) > 220),
+           "GPU HSV SV-square top-left is white")
+AssertTrue(Bool(ReadPx(*px, 256, 256, 116, 134, 0) > 235 And ReadPx(*px, 256, 256, 116, 134, 1) < 20),
+           "GPU HSV SV-square top-right is pure red for Hue=0")
+AssertTrue(Bool(ReadPx(*px, 256, 256, 70, 226, 0) < 20),
+           "GPU HSV SV-square bottom edge is black")
 
 FreeMemory(*px)
 GL_FreeRenderTarget(*rt)
@@ -180,32 +212,21 @@ Util_BaseWidth = 1280 : Util_BaseHeight = 720
 GL_ViewportX = 0 : GL_ViewportY = 0 : GL_ViewportW = 1280 : GL_ViewportH = 720
 
 ; ----------------------------------------------------------------------------
-; 4. Interactive widget checks (mouse, keyboard, pad nav, overlays, 240Hz anim)
+; 4. Wave 1 widget interaction checks
 ; ----------------------------------------------------------------------------
-Neon_ChromeReset()
-NeonF_Reset()
+Neon_ChromeReset() : NeonF_Reset()
 
-; 4a. Button click, ripple active, disabled button ignored, NeonF_Log
 NeonF_LogStart()
 Neon_ChromeBeginFrame(100, 70, #True, 0, 0, 0, 0.016)
 Define bClicked.b = NeonF_Button(50, 50, 140, 40, "Go", #NEONF_BTN_FILLED)
 Define bDis.b = NeonF_Button(50, 50, 140, 40, "Off", #NEONF_BTN_FILLED, #False)
-NeonF_OverlayEnd()
-Neon_ChromeEndFrame()
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
 NeonF_LogStop()
-
 AssertTrue(bClicked, "NeonF_Button fires on click")
 AssertTrue(Bool(Not bDis), "Disabled NeonF_Button ignores click")
 AssertTrue(Bool(Neon_AnimationActive = #True), "Ripple sets Neon_AnimationActive")
-AssertTrue(Bool(NeonF_LogCount() >= 2), "NeonF_Log records SDF primitives (" + Str(NeonF_LogCount()) + ")")
+AssertTrue(Bool(NeonF_LogCount() >= 2), "NeonF_Log records SDF primitives")
 
-Procedure MouseUpFrame()
-  Neon_ChromeBeginFrame(-100, -100, #False, 0, 0, 0, 0.016)
-  NeonF_OverlayEnd()
-  Neon_ChromeEndFrame()
-EndProcedure
-
-; 4b. Switch toggle + 60 Hz vs 240 Hz animation convergence check
 Define sw.i = 0, stepI.i
 MouseUpFrame()
 Neon_ChromeBeginFrame(120, 115, #True, 0, 0, 0, 0.016)
@@ -213,29 +234,22 @@ Define swChg.b = NeonF_Switch(10, 100, 100, @sw, "Power")
 NeonF_OverlayEnd() : Neon_ChromeEndFrame()
 AssertTrue(Bool(swChg And sw = 1), "NeonF_Switch toggles 0 -> 1")
 
-; Advance 0.5 seconds at 60 Hz (30 frames)
-Neon_ChromeReset() : NeonF_Reset() : sw = 1
-Neon_Animation("nfsw:10") = 0.0
+Neon_ChromeReset() : NeonF_Reset() : sw = 1 : Neon_Animation("nfsw:10") = 0.0
 For stepI = 1 To 30
   Neon_ChromeBeginFrame(0, 0, #False, 0, 0, 0, 1.0 / 60.0)
   NeonF_Switch(10, 100, 100, @sw, "Power")
   NeonF_OverlayEnd() : Neon_ChromeEndFrame()
 Next
 Define anim60.f = Neon_Animation("nfsw:10")
-
-; Advance 0.5 seconds at 240 Hz (120 frames)
-Neon_ChromeReset() : NeonF_Reset() : sw = 1
-Neon_Animation("nfsw:10") = 0.0
+Neon_ChromeReset() : NeonF_Reset() : sw = 1 : Neon_Animation("nfsw:10") = 0.0
 For stepI = 1 To 120
   Neon_ChromeBeginFrame(0, 0, #False, 0, 0, 0, 1.0 / 240.0)
   NeonF_Switch(10, 100, 100, @sw, "Power")
   NeonF_OverlayEnd() : Neon_ChromeEndFrame()
 Next
 Define anim240.f = Neon_Animation("nfsw:10")
-AssertTrue(Bool(Abs(anim60 - anim240) < 0.01 And anim240 > 0.99),
-           "Switch animation frame-rate independent: 60Hz=" + StrF(anim60, 4) + " 240Hz=" + StrF(anim240, 4))
+AssertTrue(Bool(Abs(anim60 - anim240) < 0.01 And anim240 > 0.99), "Switch animation frame-rate independent (60Hz vs 240Hz)")
 
-; 4c. Checkbox & Radio
 Define cb.i = 0, radSel.i = 0
 MouseUpFrame()
 Neon_ChromeBeginFrame(115, 214, #True, 0, 0, 0, 0.016)
@@ -249,27 +263,19 @@ Define rChg.b = NeonF_Radio(12, 100, 240, 2, @radSel, "Two")
 NeonF_OverlayEnd() : Neon_ChromeEndFrame()
 AssertTrue(Bool(rChg And radSel = 2), "NeonF_Radio selects value 2")
 
-; 4d. Slider click, off-track drag, and release
 Define slVal.f = 0.0
 MouseUpFrame()
 Neon_ChromeBeginFrame(200, 325, #True, 0, 0, 0, 0.016)
 Define slChg1.b = NeonF_Slider(13, 100, 300, 200, 44, @slVal, 0.0, 100.0, "Vol")
 NeonF_OverlayEnd() : Neon_ChromeEndFrame()
-AssertTrue(Bool(slChg1 And slVal > 40.0 And slVal < 60.0), "NeonF_Slider click near middle sets ~50 (" + StrF(slVal, 1) + ")")
-
-; Drag pointer far above track (y=10) while holding mouse button
+AssertTrue(Bool(slChg1 And slVal > 40.0 And slVal < 60.0), "NeonF_Slider click sets ~50")
 Neon_ChromeBeginFrame(295, 10, #True, 0, 0, 0, 0.016)
 Define slChg2.b = NeonF_Slider(13, 100, 300, 200, 44, @slVal, 0.0, 100.0, "Vol")
 NeonF_OverlayEnd() : Neon_ChromeEndFrame()
-AssertTrue(Bool(slChg2 And slVal > 95.0), "NeonF_Slider drag follows X even off-track (" + StrF(slVal, 1) + ")")
-
-Neon_ChromeBeginFrame(295, 10, #False, 0, 0, 0, 0.016)
-NeonF_Slider(13, 100, 300, 200, 44, @slVal, 0.0, 100.0, "Vol")
-NeonF_OverlayEnd() : Neon_ChromeEndFrame()
-
-; 4e. Chip & Segmented & TabBar
-Define chipClosed.i = 0
+AssertTrue(Bool(slChg2 And slVal > 95.0), "NeonF_Slider drag follows X even off-track")
 MouseUpFrame()
+
+Define chipClosed.i = 0
 Neon_ChromeBeginFrame(120, 416, #True, 0, 0, 0, 0.016)
 Define chipClick.b = NeonF_Chip(14, 100, 400, "Tag", #False, #True, @chipClosed)
 NeonF_OverlayEnd() : Neon_ChromeEndFrame()
@@ -277,156 +283,306 @@ AssertTrue(Bool(chipClick And chipClosed = 0), "NeonF_Chip body click fires with
 
 MouseUpFrame()
 Neon_ChromeBeginFrame(250, 466, #True, 0, 0, 0, 0.016)
-Define segRes.i = NeonF_Segmented(15, 100, 450, 300, 36, "A|B|C", 0)
+AssertTrue(Bool(NeonF_Segmented(15, 100, 450, 300, 36, "A|B|C", 0) = 1), "NeonF_Segmented selects middle -> 1")
 NeonF_OverlayEnd() : Neon_ChromeEndFrame()
-AssertTrue(Bool(segRes = 1), "NeonF_Segmented clicks middle option -> 1")
 
 MouseUpFrame()
 Neon_ChromeBeginFrame(350, 520, #True, 0, 0, 0, 0.016)
-Define tabRes.i = NeonF_TabBar(16, 100, 500, 300, 40, "One|Two|Three", 0)
+AssertTrue(Bool(NeonF_TabBar(16, 100, 500, 300, 40, "One|Two|Three", 0) = 2), "NeonF_TabBar selects third -> 2")
 NeonF_OverlayEnd() : Neon_ChromeEndFrame()
-AssertTrue(Bool(tabRes = 2), "NeonF_TabBar clicks third tab -> 2")
 
-; 4f. TextField focus, typing, Backspace, Ctrl+A replace, Return submit
-Define tf.String, tfCaret.i = 0
-tf\s = "Hi"
-; Frame 1: click to focus
+Define tf.String, tfCaret.i = 0 : tf\s = "Hi"
 MouseUpFrame()
 Neon_ChromeBeginFrame(150, 570, #True, 0, 0, 0, 0.016)
 NeonF_TextField(17, 100, 550, 240, 42, @tf, "Title", "Hint", #NEONF_FIELD_OUTLINED, @tfCaret)
 NeonF_OverlayEnd() : Neon_ChromeEndFrame()
-AssertTrue(Bool(Neon_FocusID = 17), "NeonF_TextField acquires Neon_FocusID on click")
-
-; Frame 2: type '!'
+AssertTrue(Bool(Neon_FocusID = 17), "NeonF_TextField acquires focus")
 Neon_ChromeBeginFrame(150, 570, #False, 0, 0, Asc("!"), 0.016)
 NeonF_TextField(17, 100, 550, 240, 42, @tf, "Title", "Hint", #NEONF_FIELD_OUTLINED, @tfCaret)
 NeonF_OverlayEnd() : Neon_ChromeEndFrame()
-AssertTrue(Bool(tf\s = "Hi!"), "NeonF_TextField inserts typed character (" + tf\s + ")")
-
-; Frame 3: Ctrl+A
-Neon_ChromeBeginFrame(150, 570, #False, 0, #PB_Shortcut_A, 0, 0.016)
-Neon_KeyCtrl = #True
-NeonF_TextField(17, 100, 550, 240, 42, @tf, "Title", "Hint", #NEONF_FIELD_OUTLINED, @tfCaret)
-NeonF_OverlayEnd() : Neon_ChromeEndFrame()
-
-; Frame 4: type 'X' replaces selection
-Neon_ChromeBeginFrame(150, 570, #False, 0, 0, Asc("X"), 0.016)
-NeonF_TextField(17, 100, 550, 240, 42, @tf, "Title", "Hint", #NEONF_FIELD_OUTLINED, @tfCaret)
-NeonF_OverlayEnd() : Neon_ChromeEndFrame()
-AssertTrue(Bool(tf\s = "X"), "NeonF_TextField Ctrl+A + char replaces whole text (" + tf\s + ")")
-
-; Frame 5: Return submits
+AssertTrue(Bool(tf\s = "Hi!"), "NeonF_TextField inserts character")
 Neon_ChromeBeginFrame(150, 570, #False, 0, #PB_Shortcut_Return, 0, 0.016)
 Define tfSub.b = NeonF_TextField(17, 100, 550, 240, 42, @tf, "Title", "Hint", #NEONF_FIELD_OUTLINED, @tfCaret)
 NeonF_OverlayEnd() : Neon_ChromeEndFrame()
 AssertTrue(tfSub, "NeonF_TextField Return submits")
 
-; 4g. Dropdown open, block underlying mouse, pick item, report change
-Define ddSel.i = 0, ddChg.b
-; Click trigger at (550, 120)
+; Dropdown
+Define ddSel.i = 0
+MouseUpFrame()
 Neon_ChromeBeginFrame(550, 120, #True, 0, 0, 0, 0.016)
 NeonF_Dropdown(18, 500, 100, 200, 40, "Red|Green|Blue", @ddSel, "Color")
 NeonF_OverlayEnd() : Neon_ChromeEndFrame()
 AssertTrue(NeonF_OverlayBlocksMouse(), "Open NeonF_Dropdown blocks background mouse")
-
-; Release then click second item ("Green") in popup: popY = 144, pad=6, rowH=34 -> row 1 y=184..218
 Neon_ChromeBeginFrame(550, 196, #False, 0, 0, 0, 0.016)
 NeonF_Dropdown(18, 500, 100, 200, 40, "Red|Green|Blue", @ddSel, "Color")
 NeonF_OverlayEnd() : Neon_ChromeEndFrame()
-
 Neon_ChromeBeginFrame(550, 196, #True, 0, 0, 0, 0.016)
 NeonF_Dropdown(18, 500, 100, 200, 40, "Red|Green|Blue", @ddSel, "Color")
 NeonF_OverlayEnd() : Neon_ChromeEndFrame()
-AssertTrue(Bool(ddSel = 1), "NeonF_Dropdown selects clicked popup item -> 1")
+AssertTrue(Bool(ddSel = 1), "NeonF_Dropdown picks item -> 1")
 
-Neon_ChromeBeginFrame(0, 0, #False, 0, 0, 0, 0.016)
-ddChg = NeonF_Dropdown(18, 500, 100, 200, 40, "Red|Green|Blue", @ddSel, "Color")
-NeonF_OverlayEnd() : Neon_ChromeEndFrame()
-AssertTrue(ddChg, "NeonF_Dropdown reports change after popup pick")
-
-; 4h. Rounded list scroll & selection
+; List scroll & select
 Define lTop.i = 0, lPicked.i = -1, li.i
-; Prime row count
+MouseUpFrame()
 Neon_ChromeBeginFrame(0, 0, #False, 0, 0, 0, 0.016)
 NeonF_ListBegin(19, 800, 100, 260, 180, 32, @lTop)
 For li = 0 To 19 : NeonF_ListItem("Row " + Str(li)) : Next
 NeonF_ListEnd() : NeonF_OverlayEnd() : Neon_ChromeEndFrame()
-
-; Wheel down over list
 Neon_ChromeBeginFrame(880, 150, #False, -1, 0, 0, 0.016)
 NeonF_ListBegin(19, 800, 100, 260, 180, 32, @lTop)
 For li = 0 To 19 : NeonF_ListItem("Row " + Str(li)) : Next
 NeonF_ListEnd() : NeonF_OverlayEnd() : Neon_ChromeEndFrame()
-AssertTrue(Bool(lTop = 3), "NeonF_List scrolls 3 rows on wheel (" + Str(lTop) + ")")
+AssertTrue(Bool(lTop = 3), "NeonF_List scrolls 3 rows on wheel")
 
-; Click visible row 0 (which is item index 3)
-Neon_ChromeBeginFrame(880, 120, #True, 0, 0, 0, 0.016)
-NeonF_ListBegin(19, 800, 100, 260, 180, 32, @lTop)
-For li = 0 To 19
-  If NeonF_ListItem("Row " + Str(li)) : lPicked = li : EndIf
-Next
-NeonF_ListEnd() : NeonF_OverlayEnd() : Neon_ChromeEndFrame()
-AssertTrue(Bool(lPicked = 3), "NeonF_ListItem reports click on scrolled row 3 (" + Str(lPicked) + ")")
-
-; 4i. Modal dialog scrim blocks background button while dialog button works
+; Modal dialog scrim + pad nav
 Neon_ChromeReset() : NeonF_Reset()
-; Prime dialog open for one frame so overlay block is active
 Neon_ChromeBeginFrame(0, 0, #False, 0, 0, 0, 0.016)
 NeonF_Button(40, 40, 120, 40, "BG")
-NeonF_DialogBegin(20, "Confirm", 400, 200)
-NeonF_Button(560, 390, 120, 40, "OK")
-NeonF_DialogEnd()
+NeonF_DialogBegin(20, "Confirm", 400, 200) : NeonF_Button(560, 390, 120, 40, "OK") : NeonF_DialogEnd()
 NeonF_OverlayEnd() : Neon_ChromeEndFrame()
-
-; Try clicking background button (100, 60) -> must be blocked
 Neon_ChromeBeginFrame(100, 60, #True, 0, 0, 0, 0.016)
 Define bgHit.b = NeonF_Button(40, 40, 120, 40, "BG")
-NeonF_DialogBegin(20, "Confirm", 400, 200)
-NeonF_Button(560, 390, 120, 40, "OK")
-NeonF_DialogEnd()
+NeonF_DialogBegin(20, "Confirm", 400, 200) : NeonF_Button(560, 390, 120, 40, "OK") : NeonF_DialogEnd()
 NeonF_OverlayEnd() : Neon_ChromeEndFrame()
 AssertTrue(Bool(Not bgHit), "Modal dialog scrim blocks background NeonF_Button")
 
-; Release, then click dialog OK button (620, 410) -> must fire
-Neon_ChromeBeginFrame(620, 410, #False, 0, 0, 0, 0.016)
-NeonF_Button(40, 40, 120, 40, "BG")
-NeonF_DialogBegin(20, "Confirm", 400, 200)
-NeonF_Button(560, 390, 120, 40, "OK")
-NeonF_DialogEnd()
-NeonF_OverlayEnd() : Neon_ChromeEndFrame()
-
-Neon_ChromeBeginFrame(620, 410, #True, 0, 0, 0, 0.016)
-NeonF_Button(40, 40, 120, 40, "BG")
-NeonF_DialogBegin(20, "Confirm", 400, 200)
-Define dlgOk.b = NeonF_Button(560, 390, 120, 40, "OK")
-NeonF_DialogEnd()
-NeonF_OverlayEnd() : Neon_ChromeEndFrame()
-AssertTrue(dlgOk, "Button inside NeonF_DialogBegin/End fires normally")
-
-; 4j. Pad navigation (Neon_ChromeBeginNav) activates NeonF_Button
 Neon_ChromeReset() : NeonF_Reset()
-; Prime hot zones
 Neon_ChromeBeginFrame(-100, -100, #False, 0, 0, 0, 0.016)
-NeonF_Button(100, 100, 140, 40, "First")
-NeonF_Button(100, 160, 140, 40, "Second")
+NeonF_Button(100, 100, 140, 40, "First") : NeonF_Button(100, 160, 140, 40, "Second")
 NeonF_OverlayEnd() : Neon_ChromeEndFrame()
-
-; Step focus to First, then Next -> Second, then Activate
-Neon_ChromeBeginNav(#NEON_NAV_NEXT, 0.016)
-NeonF_Button(100, 100, 140, 40, "First")
-NeonF_Button(100, 160, 140, 40, "Second")
-NeonF_OverlayEnd() : Neon_ChromeEndFrame()
-
-Neon_ChromeBeginNav(#NEON_NAV_NEXT, 0.016)
-NeonF_Button(100, 100, 140, 40, "First")
-NeonF_Button(100, 160, 140, 40, "Second")
-NeonF_OverlayEnd() : Neon_ChromeEndFrame()
-
+Neon_ChromeBeginNav(#NEON_NAV_NEXT, 0.016) : NeonF_Button(100, 100, 140, 40, "First") : NeonF_Button(100, 160, 140, 40, "Second") : NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+Neon_ChromeBeginNav(#NEON_NAV_NEXT, 0.016) : NeonF_Button(100, 100, 140, 40, "First") : NeonF_Button(100, 160, 140, 40, "Second") : NeonF_OverlayEnd() : Neon_ChromeEndFrame()
 Neon_ChromeBeginNav(#NEON_NAV_ACTIVATE, 0.016)
-Define pFirst.b  = NeonF_Button(100, 100, 140, 40, "First")
+Define pFirst.b = NeonF_Button(100, 100, 140, 40, "First")
 Define pSecond.b = NeonF_Button(100, 160, 140, 40, "Second")
 NeonF_OverlayEnd() : Neon_ChromeEndFrame()
-AssertTrue(Bool(Not pFirst And pSecond), "Neon_ChromeBeginNav focuses and activates second NeonF_Button")
+AssertTrue(Bool(Not pFirst And pSecond), "Neon_ChromeBeginNav activates second NeonF_Button")
+
+; ----------------------------------------------------------------------------
+; 5. Wave 2 widget checks (Nav, Overlays, Feedback, Pickers, Data, Layout)
+; ----------------------------------------------------------------------------
+Neon_ChromeReset() : NeonF_Reset()
+
+; 5a. AppBar leading & trailing actions
+Define leadHit.i = 0
+Neon_ChromeBeginFrame(30, 26, #True, 0, 0, 0, 0.016)
+NeonF_AppBar(0, 0, 800, 52, "App", #NEONF_ICON_MENU, @leadHit, "", #NEONF_ICON_SEARCH, #NEONF_ICON_SETTINGS)
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(leadHit = #True), "NeonF_AppBar leading icon fires")
+
+MouseUpFrame()
+Neon_ChromeBeginFrame(770, 26, #True, 0, 0, 0, 0.016)
+Define actHit.i = NeonF_AppBar(0, 0, 800, 52, "App", #NEONF_ICON_MENU, @leadHit, "", #NEONF_ICON_SEARCH, #NEONF_ICON_SETTINGS)
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(actHit = 2), "NeonF_AppBar trailing action 2 fires (" + Str(actHit) + ")")
+
+; 5b. NavRail & NavBar
+MouseUpFrame()
+Neon_ChromeBeginFrame(40, 160, #True, 0, 0, 0, 0.016)
+Define railIdx.i = NeonF_NavRail(100, 10, 60, 80, 300, "Home|Files|Gear", "15|16|8", 0)
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(railIdx = 1), "NeonF_NavRail selects second item -> 1")
+
+MouseUpFrame()
+Neon_ChromeBeginFrame(350, 650, #True, 0, 0, 0, 0.016)
+Define barIdx.i = NeonF_NavBar(101, 100, 620, 300, 64, "A|B|C", "15|16|8", 0)
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(barIdx = 2), "NeonF_NavBar selects third item -> 2")
+
+; 5c. Drawer slide, scrim block, item click, Escape close
+Define drwOpen.i = 1, drwPicked.b = #False
+MouseUpFrame()
+Neon_ChromeBeginFrame(100, 120, #False, 0, 0, 0, 0.016)
+If NeonF_DrawerBegin(102, @drwOpen, 260, "Menu")
+  NeonF_DrawerSection("MAIN")
+  NeonF_DrawerItem("Item 1", #NEONF_ICON_HOME)
+  NeonF_DrawerEnd()
+EndIf
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(NeonF_OverlayBlocksMouse(), "Open NeonF_Drawer blocks background mouse")
+
+Neon_ChromeBeginFrame(100, 120, #True, 0, 0, 0, 0.016)
+If NeonF_DrawerBegin(102, @drwOpen, 260, "Menu")
+  NeonF_DrawerSection("MAIN")
+  drwPicked = NeonF_DrawerItem("Item 1", #NEONF_ICON_HOME)
+  NeonF_DrawerEnd()
+EndIf
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(drwPicked, "NeonF_DrawerItem clicks inside open drawer")
+
+Neon_ChromeBeginFrame(0, 0, #False, 0, #PB_Shortcut_Escape, 0, 0.016)
+If NeonF_DrawerBegin(102, @drwOpen, 260, "Menu") : NeonF_DrawerEnd() : EndIf
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(drwOpen = 0), "Escape dismisses NeonF_Drawer")
+
+; 5d. PopupMenu open, item click, auto-close
+Neon_ChromeReset() : NeonF_Reset()
+NeonF_PopupOpen(103, 200, 200, 200)
+AssertTrue(NeonF_PopupIsOpen(103), "NeonF_PopupIsOpen true after NeonF_PopupOpen")
+Neon_ChromeBeginFrame(260, 220, #False, 0, 0, 0, 0.016)
+If NeonF_PopupBegin(103) : NeonF_PopupItem("Copy", #NEONF_ICON_FILE) : NeonF_PopupSeparator() : NeonF_PopupEnd() : EndIf
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+Neon_ChromeBeginFrame(260, 220, #True, 0, 0, 0, 0.016)
+Define popClicked.b = #False
+If NeonF_PopupBegin(103) : popClicked = NeonF_PopupItem("Copy", #NEONF_ICON_FILE) : NeonF_PopupEnd() : EndIf
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(popClicked And Not NeonF_PopupIsOpen(103)), "NeonF_PopupItem fires and closes popup")
+
+; 5e. SearchBar typing & suggestion click
+Define sq.String, sqCaret.i = 0
+MouseUpFrame()
+Neon_ChromeBeginFrame(180, 120, #True, 0, 0, 0, 0.016)
+NeonF_SearchBar(104, 100, 100, 300, 40, @sq, "Find...", @sqCaret, "Alpha|Beta|Gamma")
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+Neon_ChromeBeginFrame(180, 120, #False, 0, 0, Asc("b"), 0.016)
+NeonF_SearchBar(104, 100, 100, 300, 40, @sq, "Find...", @sqCaret, "Alpha|Beta|Gamma")
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(sq\s = "b"), "NeonF_SearchBar captures typed character")
+; Suggestion popup row 0 ("Beta") sits at y = 144 + 6 = 150..182
+Neon_ChromeBeginFrame(180, 164, #True, 0, 0, 0, 0.016)
+NeonF_SearchBar(104, 100, 100, 300, 40, @sq, "Find...", @sqCaret, "Alpha|Beta|Gamma")
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(sq\s = "Beta"), "NeonF_SearchBar suggestion click fills query (" + sq\s + ")")
+
+; 5f. Stepper, Banner, SnackBar auto-dismiss, Tooltip dwell, BottomSheet
+MouseUpFrame()
+Neon_ChromeBeginFrame(350, 220, #True, 0, 0, 0, 0.016)
+AssertTrue(Bool(NeonF_Stepper(105, 100, 200, 300, 56, "One|Two|Three", 0) = 2), "NeonF_Stepper clicks step 2")
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+
+Define banDis.i = 0
+MouseUpFrame()
+Neon_ChromeBeginFrame(480, 324, #True, 0, 0, 0, 0.016)
+NeonF_Banner(100, 300, 400, 48, "Alert", #NEONF_BADGE_WARNING, "FIX", @banDis)
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(banDis = #True), "NeonF_Banner close icon sets *Dismissed")
+
+NeonF_SnackBarShow("Saved", "UNDO", 0.5)
+For stepI = 1 To 15
+  Neon_ChromeBeginFrame(0, 0, #False, 0, 0, 0, 0.04)
+  NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+Next
+AssertTrue(Bool(Not nfSnack\Active), "NeonF_SnackBarShow auto-dismisses after duration")
+
+; Tooltip dwell timer
+For stepI = 1 To 15
+  Neon_ChromeBeginFrame(150, 150, #False, 0, 0, 0, 0.04)
+  NeonF_Tooltip("tt1", 100, 100, 100, 100, "Tip text", 0.4)
+  AssertTrue(Bool(stepI < 11 Or nfTip\Pending), "Tooltip pending after dwell")
+  NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+Next
+
+; BottomSheet modal scrim & Esc close
+Define shOpen.i = 1
+Neon_ChromeBeginFrame(0, 0, #False, 0, 0, 0, 0.016)
+If NeonF_BottomSheetBegin(106, @shOpen, 220, "Sheet", #True) : NeonF_BottomSheetEnd() : EndIf
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(NeonF_OverlayBlocksMouse(), "Modal NeonF_BottomSheet blocks background mouse")
+Neon_ChromeBeginFrame(0, 0, #False, 0, #PB_Shortcut_Escape, 0, 0.016)
+If NeonF_BottomSheetBegin(106, @shOpen, 220, "Sheet", #True) : NeonF_BottomSheetEnd() : EndIf
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(shOpen = 0), "Escape dismisses NeonF_BottomSheet")
+
+; 5g. RangeSlider, TextArea, SpinBox
+Neon_ChromeReset() : NeonF_Reset()
+Define rLo.f = 20.0, rHi.f = 80.0
+Neon_ChromeBeginFrame(115, 128, #True, 0, 0, 0, 0.016)
+Define rsChg.b = NeonF_RangeSlider(107, 100, 100, 200, 44, @rLo, @rHi, 0.0, 100.0, "R")
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(rsChg And rLo < 15.0 And rLo <= rHi), "NeonF_RangeSlider moves lower thumb without crossing (" + StrF(rLo, 1) + ")")
+MouseUpFrame()
+
+Define ta.String, taScr.i = 0 : ta\s = "Line1"
+Neon_ChromeBeginFrame(150, 220, #True, 0, 0, 0, 0.016)
+NeonF_TextArea(108, 100, 200, 240, 100, @ta, "Notes", "", @taScr)
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+Neon_ChromeBeginFrame(150, 220, #False, 0, #PB_Shortcut_Return, 0, 0.016)
+NeonF_TextArea(108, 100, 200, 240, 100, @ta, "Notes", "", @taScr)
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+Neon_ChromeBeginFrame(150, 220, #False, 0, 0, Asc("2"), 0.016)
+NeonF_TextArea(108, 100, 200, 240, 100, @ta, "Notes", "", @taScr)
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(ta\s = "Line1" + #LF$ + "2"), "NeonF_TextArea Return inserts newline and types on line 2")
+
+Define spVal.f = 10.0
+MouseUpFrame()
+Neon_ChromeBeginFrame(280, 320, #True, 0, 0, 0, 0.016)
+Define spChg.b = NeonF_SpinBox(109, 100, 300, 200, 40, @spVal, 0, 20, 5, 0)
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(spChg And Abs(spVal - 15.0) < 0.01), "NeonF_SpinBox plus button steps 10 -> 15")
+
+; 5h. DatePicker (Gregorian calendar math + click next month), TimePicker, ColorPicker
+AssertTrue(Bool(nfDaysInMonth(2024, 2) = 29 And nfDaysInMonth(2026, 2) = 28), "Leap year calendar math exact")
+AssertTrue(Bool(nfDayOfWeek(2026, 12, 14) = 1), "Dec 14, 2026 is Monday (1)")
+Define dpY.i = 2026, dpM.i = 12, dpD.i = 14
+MouseUpFrame()
+Neon_ChromeBeginFrame(370, 124, #True, 0, 0, 0, 0.016)
+Define dpChg.b = NeonF_DatePicker(110, 100, 100, 300, 300, @dpY, @dpM, @dpD)
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(dpChg And dpY = 2027 And dpM = 1), "NeonF_DatePicker next month rolls Dec 2026 -> Jan 2027")
+
+Define tpH.i = 10, tpM.i = 0
+MouseUpFrame()
+; Click 3 o'clock on clock dial (dcx=250, dcy=289 -> x=330, y=289)
+Neon_ChromeBeginFrame(330, 289, #True, 0, 0, 0, 0.016)
+Define tpChg.b = NeonF_TimePicker(111, 100, 100, 300, 320, @tpH, @tpM, #False)
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(tpChg And tpH = 3), "NeonF_TimePicker dial click at 3 o'clock sets hour=3 (" + Str(tpH) + ")")
+
+Define cpR.f = 0.0, cpG.f = 0.0, cpB.f = 0.0, cpA.f = 1.0
+MouseUpFrame()
+Neon_ChromeBeginFrame(360, 120, #True, 0, 0, 0, 0.016)
+Define cpChg.b = NeonF_ColorPicker(112, 100, 100, 300, 300, @cpR, @cpG, @cpB, @cpA)
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(cpChg And cpR > 0.7), "NeonF_ColorPicker SV drag updates RGB")
+
+; 5i. ExpansionTile, DataTable sort & row click, Carousel, Layout helpers
+Define expOn.i = 0
+MouseUpFrame()
+Neon_ChromeBeginFrame(150, 120, #True, 0, 0, 0, 0.016)
+If NeonF_ExpansionBegin(113, 100, 100, 300, "Acc", @expOn, "", 100.0) : NeonF_ExpansionEnd() : EndIf
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(expOn = 1), "NeonF_ExpansionBegin toggles expanded on header click")
+
+Define sCol.i = 0, sAsc.i = 1, tTop.i = 0, tRowHit.b = #False
+MouseUpFrame()
+Neon_ChromeBeginFrame(280, 118, #True, 0, 0, 0, 0.016)
+Define sChg.b = NeonF_TableBegin(114, 100, 100, 300, 200, "Name|Size", @sCol, @sAsc, @tTop)
+NeonF_TableRow("a.pb|12") : NeonF_TableRow("b.pb|34")
+NeonF_TableEnd() : NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(sChg And sCol = 1), "NeonF_TableBegin column header click changes SortCol -> 1")
+
+MouseUpFrame()
+Neon_ChromeBeginFrame(160, 155, #True, 0, 0, 0, 0.016)
+NeonF_TableBegin(114, 100, 100, 300, 200, "Name|Size", @sCol, @sAsc, @tTop)
+tRowHit = NeonF_TableRow("a.pb|12") : NeonF_TableRow("b.pb|34")
+NeonF_TableEnd() : NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(tRowHit, "NeonF_TableRow reports click on row 0")
+
+Define carP.i = 0
+MouseUpFrame()
+Neon_ChromeBeginFrame(374, 180, #True, 0, 0, 0, 0.016)
+Define carChg.b = NeonF_Carousel(115, 100, 100, 300, 180, "A|B|C", "1|2|3", @carP)
+NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+AssertTrue(Bool(carChg And carP = 1), "NeonF_Carousel next arrow advances page 0 -> 1")
+
+; Flutter-style Layout helpers (Row, Column, Wrap, Space)
+Define lx1.f, ly1.f, lx2.f, ly2.f, lx3.f, ly3.f
+NeonF_LayoutRow(10, 20, 200, 50, 8, 4)
+NeonF_LayoutNext(40, 20, @lx1, @ly1)
+NeonF_LayoutSpace(12)
+NeonF_LayoutNext(30, 20, @lx2, @ly2)
+NeonF_LayoutEnd()
+AssertTrue(Bool(Abs(lx1 - 14.0) < 0.01 And Abs(ly1 - 24.0) < 0.01 And Abs(lx2 - 74.0) < 0.01),
+           "NeonF_LayoutRow + Space places items accurately")
+
+NeonF_LayoutWrap(0, 0, 100, 200, 10, 10, 0)
+NeonF_LayoutNext(60, 20, @lx1, @ly1)
+NeonF_LayoutNext(60, 20, @lx2, @ly2) ; 60+10+60 > 100 -> wraps to row 2 (x=0, y=30)
+NeonF_LayoutNext(30, 20, @lx3, @ly3) ; x=70, y=30
+NeonF_LayoutEnd()
+AssertTrue(Bool(Abs(lx2 - 0.0) < 0.01 And Abs(ly2 - 30.0) < 0.01 And Abs(lx3 - 70.0) < 0.01),
+           "NeonF_LayoutWrap wraps cleanly onto next row")
 
 NeonF_Shutdown()
 

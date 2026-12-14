@@ -1,18 +1,22 @@
 ; ============================================================================
-; FlutterGallery.pb - Interactive showcase for GlUIFlutter.pbi
+; FlutterGallery.pb - Complete Interactive Showcase for GlUIFlutter.pbi
 ; ============================================================================
-; Demonstrates the optional curved Material-style UI module alongside the
-; standard Neon Arcade UI kit:
-;   Screen 0 (Controls)        Cards, 5 button styles with ink ripples, FAB,
-;                              icon buttons, switch (Dark/Light toggle),
-;                              checkboxes, radio seed-color selector, sliders,
-;                              chips, segmented control, badges, progress bars
-;   Screen 1 (Forms & Lists)   Outlined & filled text fields, scrollable
-;                              dropdown menu, rounded list with subtitles and
-;                              badges, horizontal scrollbar, modal dialog
-;   Screen 2 (Curves & Mix)    Direct SDF primitives (4-corner radii, gradients,
-;                              elevation shadows 0..5, circles/rings/arcs,
-;                              vector icons) + side-by-side standard Neon UI
+; Demonstrates the entire optional curved Material 3 UI kit:
+;   AppBar + NavigationRail + slide-in NavigationDrawer + PopupMenu + SnackBar
+;   Screen 0 (Controls)        Cards, 5 button styles + ripples, FAB, icons,
+;                              switches, checkboxes, seed radios, sliders,
+;                              RangeSlider, SpinBox, chips, segmented, progress
+;   Screen 1 (Forms & Data)    SearchBar with live suggestions, TextFields,
+;                              multi-line TextArea, Dropdown, sortable DataTable,
+;                              animated ExpansionTile accordions
+;   Screen 2 (Pickers)         Calendar DatePicker, interactive clock TimePicker,
+;                              GPU HSV+Alpha ColorPicker (apply live as seed!)
+;   Screen 3 (Nav & Overlays)  Banners, Stepper, Carousel, CircleAvatars (with
+;                              procedural circular texture + initials + status),
+;                              NavigationBar, BottomSheet, Dialog, SnackBar
+;   Screen 4 (Curves & Mix)    Elevation 0..5, true rounded clipping, all 31 SDF
+;                              icons via LayoutWrap, and side-by-side standard
+;                              GlUIChrome + curved GlUIFlutter coexistence
 ;
 ; Build (Windows, from this folder):
 ;   pbcompiler FlutterGallery.pb /EXE FlutterGallery.exe /THREAD /DPIAWARE
@@ -34,228 +38,340 @@ Global ActiveScreen.i = 0
 Global DarkMode.i = 1
 Global SeedChoice.i = 0
 Global LastDark.i = -1, LastSeed.i = -1
+Global DrawerOpen.i = 0
+Global SheetOpen.i = 0
+Global DialogVisible.b = #False
+Global CustomSeedR.f = 0.24, CustomSeedG.f = 0.62, CustomSeedB.f = 0.94
+Global UseCustomSeed.b = #False
+Global AvatarTex.l = 0
 
-; Control states
-Global SwNotify.i = 1, SwSound.i = 0
-Global CbAuto.i = 1, CbSync.i = 0
+; Screen 0 states
+Global SwNotify.i = 1, CbAuto.i = 1, CbSync.i = 0
 Global SliderProg.f = 0.65, SliderRad.f = 16.0
+Global RangeLo.f = 20.0, RangeHi.f = 75.0
+Global SpinCount.f = 42.0
 Global SegMode.i = 1
 Global ChipA.b = #True, ChipB.b = #False, ChipC.b = #True, ChipCAlive.b = #True
-Global StatusMsg.s = "Click any control to see ripples, elevation, and animations."
-
-; Forms & Lists states
-Global NameField.String, EmailField.String, FilterField.String
-NameField\s = "Arcade Studio" : EmailField\s = "" : FilterField\s = "Smooth curves"
-Global Caret1.i = 13, Caret2.i = 0, Caret3.i = 13
-Global DropSel.i = 1
-Global DropOptions.s = "Material Dark|Ocean Blue|Emerald Mint|Royal Violet|Warm Coral|Solar Amber|Midnight Slate|Frost Silver|Crimson Glow"
-Global ListTop.i = 0, ListSel.i = 2
-Global HScrollLeft.i = 0
-Global DialogVisible.b = #False
 Global IconToggled.b = #True
+Global StatusMsg.s = "Explore all 5 screens from the left NavigationRail or open the Drawer (top-left)."
 
-Procedure ApplyTheme()
-  If DarkMode = LastDark And SeedChoice = LastSeed : ProcedureReturn : EndIf
-  LastDark = DarkMode : LastSeed = SeedChoice
-  Select SeedChoice
-    Case 0 : NeonF_ThemeFromSeed(0.24, 0.62, 0.94, Bool(DarkMode)) ; Ocean
-    Case 1 : NeonF_ThemeFromSeed(0.18, 0.72, 0.48, Bool(DarkMode)) ; Emerald
-    Case 2 : NeonF_ThemeFromSeed(0.56, 0.36, 0.92, Bool(DarkMode)) ; Violet
-    Case 3 : NeonF_ThemeFromSeed(0.92, 0.38, 0.34, Bool(DarkMode)) ; Coral
-    Case 4 : NeonF_ThemeFromSeed(0.92, 0.66, 0.18, Bool(DarkMode)) ; Amber
-  EndSelect
+; Screen 1 states
+Global SearchQ.String, SearchCaret.i = 0
+Global NameField.String, NotesArea.String
+NameField\s = "Curved Studio"
+NotesArea\s = "Multi-line TextArea" + #LF$ + "Press Return for a new line." + #LF$ + "Supports scroll and Ctrl+A/C/X/V."
+Global NameCaret.i = 13, NotesScroll.i = 0
+Global DropSel.i = 1
+Global DropOptions.s = "Material Dark|Ocean Blue|Emerald Mint|Royal Violet|Warm Coral|Solar Amber|Midnight Slate"
+Global SortCol.i = 0, SortAsc.i = 1, TblTop.i = 0, TblSel.i = 1
+Global Exp1.i = 1, Exp2.i = 0
+
+; Screen 2 states (Pickers)
+Global PickYear.i = 2026, PickMonth.i = 12, PickDay.i = 14
+Global PickHour.i = 14, PickMin.i = 30, Use24H.i = 0
+Global CpR.f = 0.28, CpG.f = 0.68, CpB.f = 0.95, CpA.f = 1.0
+
+; Screen 3 states (Nav & Overlays)
+Global BannerAlive.b = #True
+Global ActiveStep.i = 1
+Global CarPage.i = 0
+Global BottomBarIdx.i = 0
+
+Procedure CreateProceduralAvatarTex()
+  Protected *buf = AllocateMemory(64 * 64 * 4)
+  Protected x.i, y.i, *p.Ascii
+  If Not *buf : ProcedureReturn : EndIf
+  *p = *buf
+  For y = 0 To 63
+    For x = 0 To 63
+      Protected fx.f = x / 63.0, fy.f = y / 63.0
+      Protected dx.f = fx - 0.5, dy.f = fy - 0.5
+      Protected ring.f = 0.5 + 0.5 * Sin(Sqr(dx * dx + dy * dy) * 18.0)
+      *p\a = Int((0.20 + 0.65 * fx) * 255) : *p + 1
+      *p\a = Int((0.35 + 0.55 * fy) * 255) : *p + 1
+      *p\a = Int((0.55 + 0.40 * ring) * 255) : *p + 1
+      *p\a = 255 : *p + 1
+    Next
+  Next
+  glGenTextures_(1, @AvatarTex)
+  glBindTexture_(#GL_TEXTURE_2D, AvatarTex)
+  glTexParameteri_(#GL_TEXTURE_2D, #GL_TEXTURE_MIN_FILTER, #GL_LINEAR)
+  glTexParameteri_(#GL_TEXTURE_2D, #GL_TEXTURE_MAG_FILTER, #GL_LINEAR)
+  glTexImage2D_(#GL_TEXTURE_2D, 0, #GL_RGBA, 64, 64, 0, #GL_RGBA, #GL_UNSIGNED_BYTE, *buf)
+  FreeMemory(*buf)
 EndProcedure
 
-Procedure DrawControlsScreen()
+Procedure ApplyTheme()
+  If DarkMode = LastDark And SeedChoice = LastSeed And Not UseCustomSeed : ProcedureReturn : EndIf
+  LastDark = DarkMode : LastSeed = SeedChoice
+  If UseCustomSeed
+    NeonF_ThemeFromSeed(CustomSeedR, CustomSeedG, CustomSeedB, Bool(DarkMode))
+    UseCustomSeed = #False
+  Else
+    Select SeedChoice
+      Case 0 : NeonF_ThemeFromSeed(0.24, 0.62, 0.94, Bool(DarkMode))
+      Case 1 : NeonF_ThemeFromSeed(0.18, 0.72, 0.48, Bool(DarkMode))
+      Case 2 : NeonF_ThemeFromSeed(0.56, 0.36, 0.92, Bool(DarkMode))
+      Case 3 : NeonF_ThemeFromSeed(0.92, 0.38, 0.34, Bool(DarkMode))
+      Case 4 : NeonF_ThemeFromSeed(0.92, 0.66, 0.18, Bool(DarkMode))
+    EndSelect
+  EndIf
+EndProcedure
+
+Procedure DrawControlsScreen(ox.f, oy.f)
   Protected *T.NeonFTheme = @NeonF_Theme
   Protected closed.i
 
-  ; --- Left column: Buttons & Action controls ---
-  NeonF_Card(24, 86, 400, 310, "Buttons & Ripples", #NEONF_CARD_ELEVATED, 2.0, SliderRad)
-  If NeonF_Button(44, 146, 170, 40, "Filled Button", #NEONF_BTN_FILLED) : StatusMsg = "Clicked Filled Button" : EndIf
-  If NeonF_Button(230, 146, 170, 40, "Tonal Button", #NEONF_BTN_TONAL) : StatusMsg = "Clicked Tonal Button" : EndIf
-  If NeonF_Button(44, 200, 170, 40, "Outlined", #NEONF_BTN_OUTLINED) : StatusMsg = "Clicked Outlined Button" : EndIf
-  If NeonF_Button(230, 200, 170, 40, "Elevated", #NEONF_BTN_ELEVATED) : StatusMsg = "Clicked Elevated Button" : EndIf
-  If NeonF_Button(44, 254, 170, 40, "Text Action", #NEONF_BTN_TEXT) : StatusMsg = "Clicked Text Button" : EndIf
-  NeonF_Button(230, 254, 170, 40, "Disabled", #NEONF_BTN_FILLED, #False)
+  ; Left column
+  NeonF_Card(ox, oy, 376, 306, "Buttons, Ripples & Tooltips", #NEONF_CARD_ELEVATED, 2.0, SliderRad)
+  If NeonF_Button(ox + 18, oy + 58, 162, 38, "Filled Button", #NEONF_BTN_FILLED) : StatusMsg = "Clicked Filled" : EndIf
+  NeonF_Tooltip("tt_fill", ox + 18, oy + 58, 162, 38, "Primary filled pill with ripple")
+  If NeonF_Button(ox + 194, oy + 58, 162, 38, "Tonal Button", #NEONF_BTN_TONAL) : StatusMsg = "Clicked Tonal" : EndIf
+  If NeonF_Button(ox + 18, oy + 108, 162, 38, "Outlined", #NEONF_BTN_OUTLINED) : StatusMsg = "Clicked Outlined" : EndIf
+  If NeonF_Button(ox + 194, oy + 108, 162, 38, "Elevated", #NEONF_BTN_ELEVATED) : StatusMsg = "Clicked Elevated" : EndIf
+  If NeonF_Button(ox + 18, oy + 158, 162, 38, "Text Action", #NEONF_BTN_TEXT) : StatusMsg = "Clicked Text" : EndIf
+  NeonF_Button(ox + 194, oy + 158, 162, 38, "Disabled", #NEONF_BTN_FILLED, #False)
 
-  ; Icon buttons + FAB
-  If NeonF_IconButton(44, 316, 42, #NEONF_ICON_SEARCH, #False, #NEONF_BTN_TONAL) : StatusMsg = "Clicked Search icon" : EndIf
-  If NeonF_IconButton(98, 316, 42, #NEONF_ICON_SETTINGS, IconToggled, #NEONF_BTN_FILLED)
-    IconToggled ! 1 : StatusMsg = "Toggled Settings icon"
-  EndIf
-  If NeonF_IconButton(152, 316, 42, #NEONF_ICON_PLAY, #False, #NEONF_BTN_OUTLINED) : StatusMsg = "Clicked Play icon" : EndIf
-  If NeonF_FAB(220, 310, 52, #NEONF_ICON_PLUS, "Compose") : StatusMsg = "Clicked Extended FAB" : EndIf
+  If NeonF_IconButton(ox + 18, oy + 220, 42, #NEONF_ICON_STAR, IconToggled, #NEONF_BTN_FILLED) : IconToggled ! 1 : EndIf
+  NeonF_Tooltip("tt_star", ox + 18, oy + 220, 42, 42, "Toggle favorite")
+  If NeonF_IconButton(ox + 70, oy + 220, 42, #NEONF_ICON_HEART, #False, #NEONF_BTN_TONAL) : NeonF_SnackBarShow("Added to favorites", "UNDO", 3.0) : EndIf
+  If NeonF_IconButton(ox + 122, oy + 220, 42, #NEONF_ICON_DOWNLOAD, #False, #NEONF_BTN_OUTLINED) : StatusMsg = "Download clicked" : EndIf
+  If NeonF_FAB(ox + 186, oy + 216, 48, #NEONF_ICON_PLUS, "Create") : NeonF_SnackBarShow("Created new item", "VIEW", 3.0, #NEONF_BADGE_SUCCESS) : EndIf
 
-  ; --- Bottom-left: Chips, Segmented & Badges ---
-  NeonF_Card(24, 412, 400, 256, "Chips, Segmented & Badges", #NEONF_CARD_FILLED, 0.0, SliderRad)
-  If NeonF_Chip(101, 44, 472, "Curves", ChipA) : ChipA ! 1 : StatusMsg = "Toggled Curves chip" : EndIf
-  If NeonF_Chip(102, 146, 472, "Shadows", ChipB) : ChipB ! 1 : StatusMsg = "Toggled Shadows chip" : EndIf
+  ; Bottom-left
+  NeonF_Card(ox, oy + 320, 376, 266, "Chips, Segmented & SpinBox", #NEONF_CARD_FILLED, 0.0, SliderRad)
+  If NeonF_Chip(101, ox + 18, oy + 378, "Curves", ChipA) : ChipA ! 1 : EndIf
+  If NeonF_Chip(102, ox + 114, oy + 378, "Shadows", ChipB) : ChipB ! 1 : EndIf
   If ChipCAlive
-    If NeonF_Chip(103, 256, 472, "Closable", ChipC, #True, @closed) : ChipC ! 1 : EndIf
-    If closed : ChipCAlive = #False : StatusMsg = "Closed chip" : EndIf
+    If NeonF_Chip(103, ox + 220, oy + 378, "Closable", ChipC, #True, @closed) : ChipC ! 1 : EndIf
+    If closed : ChipCAlive = #False : EndIf
   Else
-    If NeonF_Button(256, 472, 108, 32, "Restore", #NEONF_BTN_TEXT) : ChipCAlive = #True : EndIf
+    If NeonF_Button(ox + 220, oy + 378, 100, 32, "Restore", #NEONF_BTN_TEXT) : ChipCAlive = #True : EndIf
   EndIf
-
-  Protected newSeg.i = NeonF_Segmented(104, 44, 524, 360, 38, "Compact|Standard|Spacious", SegMode)
-  If newSeg <> SegMode : SegMode = newSeg : StatusMsg = "Density: " + StringField("Compact|Standard|Spacious", SegMode + 1, "|") : EndIf
-
-  NeonF_Badge(44, 586, "Primary", #NEONF_BADGE_PRIMARY)
-  NeonF_Badge(126, 586, "Tonal", #NEONF_BADGE_TONAL)
-  NeonF_Badge(194, 586, "Live", #NEONF_BADGE_SUCCESS)
-  NeonF_Badge(252, 586, "Warn", #NEONF_BADGE_WARNING)
-  NeonF_Badge(318, 586, "Error", #NEONF_BADGE_ERROR)
-
-  ; --- Middle column: Switches, Checkboxes & Theme Seed ---
-  NeonF_Card(444, 86, 396, 582, "Selection & Theme Seed", #NEONF_CARD_ELEVATED, 2.0, SliderRad)
-  If NeonF_Switch(201, 464, 150, @DarkMode, "Dark Mode") : StatusMsg = "Switched theme brightness" : EndIf
-  If NeonF_Switch(202, 464, 194, @SwNotify, "Smooth Animations") : StatusMsg = "Toggled Animations" : EndIf
-  If NeonF_Switch(203, 464, 238, @SwSound, "Disabled Switch", #False) : EndIf
-
-  NeonF_Divider(464, 286, 356)
-  If NeonF_Checkbox(204, 464, 302, @CbAuto, "Enable hardware anti-aliasing") : StatusMsg = "Toggled AA checkbox" : EndIf
-  If NeonF_Checkbox(205, 464, 338, @CbSync, "Sync theme across windows") : StatusMsg = "Toggled Sync checkbox" : EndIf
-
-  NeonF_Divider(464, 380, 356)
-  Neon_Text(*Neon_FontBold, 464, 396, "Seed Color (ColorScheme.fromSeed)", *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
-  If NeonF_Radio(206, 464, 428, 0, @SeedChoice, "Ocean Blue") : StatusMsg = "Seed: Ocean Blue" : EndIf
-  If NeonF_Radio(206, 464, 462, 1, @SeedChoice, "Emerald Mint") : StatusMsg = "Seed: Emerald Mint" : EndIf
-  If NeonF_Radio(206, 464, 496, 2, @SeedChoice, "Royal Violet") : StatusMsg = "Seed: Royal Violet" : EndIf
-  If NeonF_Radio(206, 464, 530, 3, @SeedChoice, "Warm Coral") : StatusMsg = "Seed: Warm Coral" : EndIf
-  If NeonF_Radio(206, 464, 564, 4, @SeedChoice, "Solar Amber") : StatusMsg = "Seed: Solar Amber" : EndIf
-
-  ; Swatch strip showing derived tonal roles
-  NeonF_RoundRect(464, 610, 62, 34, 10, *T\PrimaryR, *T\PrimaryG, *T\PrimaryB)
-  NeonF_RoundRect(534, 610, 62, 34, 10, *T\PrimaryContR, *T\PrimaryContG, *T\PrimaryContB)
-  NeonF_RoundRect(604, 610, 62, 34, 10, *T\SecondaryContR, *T\SecondaryContG, *T\SecondaryContB)
-  NeonF_RoundRect(674, 610, 62, 34, 10, *T\TertiaryR, *T\TertiaryG, *T\TertiaryB)
-  NeonF_RoundRect(744, 610, 62, 34, 10, *T\SurfaceHighestR, *T\SurfaceHighestG, *T\SurfaceHighestB)
-
-  ; --- Right column: Sliders & Progress ---
-  NeonF_Card(860, 86, 396, 582, "Sliders & Progress", #NEONF_CARD_OUTLINED, 0.0, SliderRad)
-  If NeonF_Slider(301, 882, 152, 352, 48, @SliderProg, 0.0, 1.0, "Completion") : StatusMsg = "Progress: " + StrF(SliderProg * 100.0, 0) + "%" : EndIf
-  If NeonF_Slider(302, 882, 222, 352, 48, @SliderRad, 0.0, 28.0, "Card Corner Radius") : StatusMsg = "Radius: " + StrF(SliderRad, 0) + " px" : EndIf
-
-  NeonF_Divider(882, 290, 352)
-  Neon_Text(*Neon_FontSmall, 882, 308, "Determinate Linear Progress", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
-  NeonF_LinearProgress(882, 332, 352, 8, SliderProg)
-
-  Neon_Text(*Neon_FontSmall, 882, 360, "Indeterminate Linear Progress", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
-  NeonF_LinearProgress(882, 384, 352, 8, -1.0)
-
-  NeonF_Divider(882, 420, 352)
-  Neon_Text(*Neon_FontSmall, 882, 438, "Determinate Ring", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
-  NeonF_CircularProgress(956, 520, 44, SliderProg, 9.0)
-  Neon_TextCentre(*Neon_FontBold, 912, 88, 511, StrF(SliderProg * 100.0, 0) + "%", *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
-
-  Neon_Text(*Neon_FontSmall, 1080, 438, "Indeterminate Spinner", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
-  NeonF_CircularProgress(1148, 520, 44, -1.0, 9.0)
-
-  If NeonF_Button(882, 604, 352, 42, "Open Material Modal Dialog", #NEONF_BTN_TONAL)
-    DialogVisible = #True
-    StatusMsg = "Opened modal dialog"
+  SegMode = NeonF_Segmented(104, ox + 18, oy + 424, 340, 36, "Compact|Standard|Spacious", SegMode)
+  If NeonF_SpinBox(105, ox + 18, oy + 492, 160, 38, @SpinCount, 0, 100, 1, 0, "Quantity")
+    StatusMsg = "SpinBox = " + StrF(SpinCount, 0)
   EndIf
+  NeonF_Badge(ox + 196, oy + 500, "Live", #NEONF_BADGE_SUCCESS)
+  NeonF_Badge(ox + 252, oy + 500, "Warn", #NEONF_BADGE_WARNING)
+  NeonF_Badge(ox + 314, oy + 500, "Err", #NEONF_BADGE_ERROR)
+
+  ; Middle column
+  NeonF_Card(ox + 392, oy, 366, 586, "Switches, Checks & Seed Theme", #NEONF_CARD_ELEVATED, 2.0, SliderRad)
+  NeonF_Switch(201, ox + 412, oy + 62, @DarkMode, "Dark Mode")
+  NeonF_Switch(202, ox + 412, oy + 104, @SwNotify, "Smooth Animations")
+  NeonF_Divider(ox + 412, oy + 150, 326)
+  NeonF_Checkbox(204, ox + 412, oy + 164, @CbAuto, "Hardware SDF anti-aliasing")
+  NeonF_Checkbox(205, ox + 412, oy + 200, @CbSync, "Sync theme seed live")
+  NeonF_Divider(ox + 412, oy + 240, 326)
+  Neon_Text(*Neon_FontBold, ox + 412, oy + 256, "Seed Palette", *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
+  NeonF_Radio(206, ox + 412, oy + 286, 0, @SeedChoice, "Ocean Blue")
+  NeonF_Radio(206, ox + 412, oy + 318, 1, @SeedChoice, "Emerald Mint")
+  NeonF_Radio(206, ox + 412, oy + 350, 2, @SeedChoice, "Royal Violet")
+  NeonF_Radio(206, ox + 412, oy + 382, 3, @SeedChoice, "Warm Coral")
+  NeonF_Radio(206, ox + 412, oy + 414, 4, @SeedChoice, "Solar Amber")
+
+  NeonF_RoundRect(ox + 412, oy + 462, 58, 32, 10, *T\PrimaryR, *T\PrimaryG, *T\PrimaryB)
+  NeonF_RoundRect(ox + 478, oy + 462, 58, 32, 10, *T\PrimaryContR, *T\PrimaryContG, *T\PrimaryContB)
+  NeonF_RoundRect(ox + 544, oy + 462, 58, 32, 10, *T\SecondaryContR, *T\SecondaryContG, *T\SecondaryContB)
+  NeonF_RoundRect(ox + 610, oy + 462, 58, 32, 10, *T\TertiaryR, *T\TertiaryG, *T\TertiaryB)
+  NeonF_RoundRect(ox + 676, oy + 462, 58, 32, 10, *T\SurfaceHighestR, *T\SurfaceHighestG, *T\SurfaceHighestB)
+
+  ; Right column
+  NeonF_Card(ox + 774, oy, 376, 586, "Sliders, Range & Progress", #NEONF_CARD_OUTLINED, 0.0, SliderRad)
+  NeonF_Slider(301, ox + 794, oy + 62, 336, 46, @SliderProg, 0.0, 1.0, "Completion")
+  NeonF_Slider(302, ox + 794, oy + 124, 336, 46, @SliderRad, 0.0, 28.0, "Card Corner Radius")
+  NeonF_RangeSlider(303, ox + 794, oy + 186, 336, 46, @RangeLo, @RangeHi, 0.0, 100.0, "Threshold Range")
+
+  NeonF_Divider(ox + 794, oy + 248, 336)
+  Neon_Text(*Neon_FontSmall, ox + 794, oy + 264, "Determinate & Indeterminate Progress", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
+  NeonF_LinearProgress(ox + 794, oy + 290, 336, 8, SliderProg)
+  NeonF_LinearProgress(ox + 794, oy + 314, 336, 8, -1.0)
+
+  NeonF_CircularProgress(ox + 876, oy + 410, 44, SliderProg, 9.0)
+  Neon_TextCentre(*Neon_FontBold, ox + 832, 88, oy + 401, StrF(SliderProg * 100.0, 0) + "%", *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
+  NeonF_CircularProgress(ox + 1036, oy + 410, 44, -1.0, 9.0)
+
+  If NeonF_Button(ox + 794, oy + 486, 336, 40, "Open Modal Dialog", #NEONF_BTN_TONAL) : DialogVisible = #True : EndIf
+  If NeonF_Button(ox + 794, oy + 534, 336, 38, "Open Bottom Sheet", #NEONF_BTN_OUTLINED) : SheetOpen = 1 : EndIf
 EndProcedure
 
-Procedure DrawFormsScreen()
+Procedure DrawFormsScreen(ox.f, oy.f)
   Protected *T.NeonFTheme = @NeonF_Theme
   Protected i.i
 
-  NeonF_Card(24, 86, 590, 340, "Text Fields & Dropdown", #NEONF_CARD_ELEVATED, 2.0, SliderRad)
-  If NeonF_TextField(401, 46, 158, 546, 46, @NameField, "Project Name", "Enter name...", #NEONF_FIELD_OUTLINED, @Caret1)
-    StatusMsg = "Submitted project: " + NameField\s
-  EndIf
-  If NeonF_TextField(402, 46, 224, 546, 52, @EmailField, "Contact", "name@example.com", #NEONF_FIELD_FILLED, @Caret2)
-    StatusMsg = "Submitted contact: " + EmailField\s
-  EndIf
-  If NeonF_TextField(403, 46, 296, 260, 44, @FilterField, "Quick Filter", "Search...", #NEONF_FIELD_OUTLINED, @Caret3)
-    StatusMsg = "Filtered: " + FilterField\s
-  EndIf
-  If NeonF_Dropdown(404, 326, 296, 266, 44, DropOptions, @DropSel, "Preset Palette")
-    StatusMsg = "Selected dropdown: " + StringField(DropOptions, DropSel + 1, "|")
+  ; Top search bar
+  If NeonF_SearchBar(400, ox, oy, 540, 42, @SearchQ, "Search widgets (try: card, slider, table, picker)...", @SearchCaret,
+                     "NeonF_Card|NeonF_Slider|NeonF_RangeSlider|NeonF_TableBegin|NeonF_DatePicker|NeonF_ColorPicker|NeonF_TimePicker|NeonF_BottomSheetBegin")
+    StatusMsg = "Searched: " + SearchQ\s
   EndIf
 
-  If NeonF_Button(46, 364, 180, 40, "Open Modal Dialog", #NEONF_BTN_FILLED)
-    DialogVisible = #True
+  ; Left column: TextField, TextArea, Dropdown
+  NeonF_Card(ox, oy + 56, 540, 344, "Inputs & Multi-line TextArea", #NEONF_CARD_ELEVATED, 2.0, SliderRad)
+  NeonF_TextField(401, ox + 18, oy + 122, 244, 42, @NameField, "Project", "Enter title...", #NEONF_FIELD_OUTLINED, @NameCaret)
+  NeonF_Dropdown(404, ox + 276, oy + 122, 246, 42, DropOptions, @DropSel, "Theme Preset")
+  NeonF_TextArea(402, ox + 18, oy + 188, 504, 192, @NotesArea, "Multi-line Notes", "Write notes...", @NotesScroll)
+
+  ; Bottom-left: Animated ExpansionTile accordions
+  Protected expY.f = oy + 414
+  If NeonF_ExpansionBegin(410, ox, expY, 540, "Expansion Tile 1 - Shader Details", @Exp1, "Click header to smoothly collapse/expand", 72.0)
+    Neon_Text(*Neon_FontSmall, ox + 18, expY + 68, "Single GLSL 1.40 SDF shader handles rounded boxes, soft shadows,", *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
+    Neon_Text(*Neon_FontSmall, ox + 18, expY + 88, "arcs, clipped ripples, circular avatars, and HSV color pickers.", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
+  EndIf
+  NeonF_ExpansionEnd()
+  Protected expY2.f = expY + NeonF_ExpansionHeight(410) + 10.0
+  If expY2 + 52 < oy + 586
+    If NeonF_ExpansionBegin(411, ox, expY2, 540, "Expansion Tile 2 - Animation Timing", @Exp2, "", 56.0)
+      Neon_Text(*Neon_FontSmall, ox + 18, expY2 + 60, "All easing uses DeltaTime; identical at 60 Hz and 240 Hz.", *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
+    EndIf
+    NeonF_ExpansionEnd()
   EndIf
 
-  ; Horizontal scrollbar over curved cards
-  NeonF_Card(24, 442, 590, 226, "Horizontal Scroller", #NEONF_CARD_OUTLINED, 0.0, SliderRad)
-  Neon_ScissorSet(44, 496, 550, 126)
-  For i = 0 To 9
-    Protected cx.f = 48 + i * 140 - HScrollLeft * 40
-    NeonF_RoundRect(cx, 504, 126, 108, 14, *T\SurfaceHighR, *T\SurfaceHighG, *T\SurfaceHighB)
-    NeonF_Badge(cx + 12, 516, "#" + Str(i + 1), #NEONF_BADGE_PRIMARY)
-    Neon_Text(*Neon_FontUI, cx + 12, 552, "Card " + Str(i + 1), *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
-    Neon_Text(*Neon_FontSmall, cx + 12, 578, "Curved item", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
-  Next
-  Neon_ScissorClear()
-  NeonF_ScrollBarH(405, 44, 636, 550, 12, 24, 10, @HScrollLeft)
-
-  ; Right column: Rounded scrolling list
-  NeonF_ListBegin(406, 638, 86, 618, 582, 54, @ListTop, #NEONF_CARD_ELEVATED)
-  For i = 1 To 30
-    Protected badge.s = "" : If i % 4 = 0 : badge = "NEW" : ElseIf i % 5 = 0 : badge = Str(i) : EndIf
-    If NeonF_ListItem("Component Row " + Str(i), "Rounded Material list item with subtitle", Bool(ListSel = i), badge)
-      ListSel = i : StatusMsg = "Selected list row " + Str(i)
+  ; Right column: Sortable DataTable
+  If NeonF_TableBegin(420, ox + 558, oy, 592, 586, "Widget|Category|Mode|Status", @SortCol, @SortAsc, @TblTop, 36.0)
+    StatusMsg = "Sorted table by col " + Str(SortCol) + " asc=" + Str(SortAsc)
+  EndIf
+  For i = 1 To 22
+    Protected rowIdx.i = i : If SortAsc = 0 : rowIdx = 23 - i : EndIf
+    Protected rCat.s = StringField("Nav|Overlay|Input|Picker|Data|Layout", (rowIdx % 6) + 1, "|")
+    Protected rMode.s = StringField("SDF|Stencil+SDF|HSV-GPU|Immediate", (rowIdx % 4) + 1, "|")
+    If NeonF_TableRow("Component #" + RSet(Str(rowIdx), 2, "0") + "|" + rCat + "|" + rMode + "|Ready", Bool(TblSel = rowIdx))
+      TblSel = rowIdx : StatusMsg = "Selected table row #" + Str(rowIdx)
     EndIf
   Next
-  NeonF_ListEnd()
+  NeonF_TableEnd()
 EndProcedure
 
-Procedure DrawCurvesScreen()
+Procedure DrawPickersScreen(ox.f, oy.f)
   Protected *T.NeonFTheme = @NeonF_Theme
-  Protected i.i
 
-  ; Elevation ladder
-  NeonF_Card(24, 86, 1232, 210, "SDF Elevation Shadows (0 to 5) & Gradients", #NEONF_CARD_FILLED, 0.0, SliderRad)
-  For i = 0 To 5
-    Protected bx.f = 48 + i * 198
-    NeonF_Shadow(bx, 152, 170, 114, 18, i * 1.0)
-    NeonF_RoundRect(bx, 152, 170, 114, 18, *T\SurfaceLowR, *T\SurfaceLowG, *T\SurfaceLowB)
-    Neon_TextCentre(*Neon_FontBold, bx, 170, 188, "Elevation " + Str(i), *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
-    Neon_TextCentre(*Neon_FontSmall, bx, 170, 214, "Soft SDF shadow", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
+  ; DatePicker
+  Neon_Text(*Neon_FontBold, ox + 6, oy, "Material DatePicker (" + Str(PickYear) + "-" + RSet(Str(PickMonth), 2, "0") + "-" + RSet(Str(PickDay), 2, "0") + ")",
+            *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
+  If NeonF_DatePicker(501, ox, oy + 28, 366, 360, @PickYear, @PickMonth, @PickDay)
+    StatusMsg = "Picked date: " + Str(PickYear) + "-" + RSet(Str(PickMonth), 2, "0") + "-" + RSet(Str(PickDay), 2, "0")
+  EndIf
+
+  ; TimePicker
+  Neon_Text(*Neon_FontBold, ox + 392, oy, "Material TimePicker (" + RSet(Str(PickHour), 2, "0") + ":" + RSet(Str(PickMin), 2, "0") + ")",
+            *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
+  If NeonF_TimePicker(502, ox + 386, oy + 28, 366, 360, @PickHour, @PickMin, Bool(Use24H))
+    StatusMsg = "Picked time: " + RSet(Str(PickHour), 2, "0") + ":" + RSet(Str(PickMin), 2, "0")
+  EndIf
+  NeonF_Switch(503, ox + 386, oy + 408, @Use24H, "24-Hour Clock Mode")
+
+  ; ColorPicker + live Apply as Seed Theme!
+  Neon_Text(*Neon_FontBold, ox + 778, oy, "GPU HSV + Alpha ColorPicker", *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
+  If NeonF_ColorPicker(504, ox + 772, oy + 28, 378, 360, @CpR, @CpG, @CpB, @CpA)
+    StatusMsg = "Color updated"
+  EndIf
+  If NeonF_Button(ox + 772, oy + 404, 378, 42, "Apply Picked Color as App Seed Theme!", #NEONF_BTN_FILLED)
+    CustomSeedR = CpR : CustomSeedG = CpG : CustomSeedB = CpB : UseCustomSeed = #True
+    NeonF_SnackBarShow("Applied custom seed color to entire UI!", "OK", 3.0, #NEONF_BADGE_SUCCESS)
+  EndIf
+EndProcedure
+
+Procedure DrawOverlaysScreen(ox.f, oy.f)
+  Protected *T.NeonFTheme = @NeonF_Theme
+  Protected dis.i = 0
+
+  If BannerAlive
+    If NeonF_Banner(ox, oy, 1150, 48, "Inline curved Material Banner: supports info, success, warning, and error roles.", #NEONF_BADGE_PRIMARY, "SHOW TOAST", @dis)
+      NeonF_SnackBarShow("Banner action triggered a SnackBar!", "UNDO", 3.5)
+    EndIf
+    If dis : BannerAlive = #False : EndIf
+  Else
+    If NeonF_Button(ox, oy + 4, 180, 38, "Restore Banner", #NEONF_BTN_TONAL) : BannerAlive = #True : EndIf
+  EndIf
+
+  ; Stepper
+  NeonF_Card(ox, oy + 62, 560, 128, "Multi-Step Wizard Stepper", #NEONF_CARD_ELEVATED, 1.5, SliderRad)
+  ActiveStep = NeonF_Stepper(601, ox + 16, oy + 120, 528, 60, "Design|Build|Verify|Ship", ActiveStep)
+
+  ; CircleAvatars
+  NeonF_Card(ox + 576, oy + 62, 574, 128, "CircleAvatars (Texture, Initials, Status Dots)", #NEONF_CARD_ELEVATED, 1.5, SliderRad)
+  NeonF_Avatar(ox + 626, oy + 148, 28, "", AvatarTex, #NEONF_BADGE_SUCCESS)
+  NeonF_Avatar(ox + 706, oy + 148, 28, "NA", 0, #NEONF_BADGE_PRIMARY)
+  NeonF_Avatar(ox + 786, oy + 148, 28, "UI", 0, #NEONF_BADGE_WARNING)
+  NeonF_Avatar(ox + 866, oy + 148, 28, "GL", 0, #NEONF_BADGE_ERROR)
+  Neon_Text(*Neon_FontSmall, ox + 920, oy + 132, "GPU circular texture", *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
+  Neon_Text(*Neon_FontSmall, ox + 920, oy + 152, "clipping + monograms", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
+
+  ; Carousel
+  NeonF_Carousel(602, ox, oy + 206, 560, 210,
+                 "Analytic SDF Curves|Material 3 Tonal Themes|Zero Changes to Core UI",
+                 "Crisp anti-aliased geometry at any DPI scale|Dark, Light, and ColorScheme.fromSeed|Coexists seamlessly with GlUIChrome",
+                 @CarPage)
+
+  ; Overlay launchers
+  NeonF_Card(ox + 576, oy + 206, 574, 210, "Overlays & Notifications", #NEONF_CARD_OUTLINED, 0.0, SliderRad)
+  If NeonF_Button(ox + 596, oy + 266, 256, 40, "Slide-in Navigation Drawer", #NEONF_BTN_FILLED) : DrawerOpen = 1 : EndIf
+  If NeonF_Button(ox + 872, oy + 266, 256, 40, "Slide-up Bottom Sheet", #NEONF_BTN_TONAL) : SheetOpen = 1 : EndIf
+  If NeonF_Button(ox + 596, oy + 320, 256, 40, "Show SnackBar Toast", #NEONF_BTN_OUTLINED)
+    NeonF_SnackBarShow("Saved workspace snapshot", "UNDO", 3.5)
+  EndIf
+  If NeonF_Button(ox + 872, oy + 320, 256, 40, "Open Context Popup Menu", #NEONF_BTN_ELEVATED)
+    NeonF_PopupOpen(900, ox + 872, oy + 366, 220)
+  EndIf
+
+  ; Bottom NavigationBar preview
+  Neon_Text(*Neon_FontSmall, ox + 6, oy + 438, "Bottom NavigationBar Widget:", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
+  BottomBarIdx = NeonF_NavBar(603, ox, oy + 462, 620, 68, "Home|Files|Favorites|Settings",
+                              Str(#NEONF_ICON_HOME) + "|" + Str(#NEONF_ICON_FOLDER) + "|" + Str(#NEONF_ICON_STAR) + "|" + Str(#NEONF_ICON_SETTINGS),
+                              BottomBarIdx)
+EndProcedure
+
+Procedure DrawCurvesScreen(ox.f, oy.f)
+  Protected *T.NeonFTheme = @NeonF_Theme
+  Protected i.i, ix.f, iy.f
+
+  ; True rounded clipping + Elevation ladder
+  NeonF_Card(ox, oy, 560, 256, "True Rounded Clipping & Elevation Shadows", #NEONF_CARD_FILLED, 0.0, SliderRad)
+  For i = 0 To 3
+    Protected bx.f = ox + 20 + i * 134
+    NeonF_Shadow(bx, oy + 62, 118, 72, 16, i * 1.4)
+    NeonF_RoundRect(bx, oy + 62, 118, 72, 16, *T\SurfaceLowR, *T\SurfaceLowG, *T\SurfaceLowB)
+    Neon_TextCentre(*Neon_FontSmall, bx, 118, oy + 90, "Elev " + Str(i), *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
   Next
 
-  ; Asymmetric corners, gradients, icons
-  NeonF_Card(24, 314, 604, 354, "Asymmetric Radii, Gradients & SDF Vector Icons", #NEONF_CARD_ELEVATED, 2.0, SliderRad)
-  NeonF_RoundRect4(48, 378, 170, 96, 36, 6, 36, 6, *T\PrimaryContR, *T\PrimaryContG, *T\PrimaryContB)
-  Neon_TextCentre(*Neon_FontSmall, 48, 170, 418, "Leaf (36, 6, 36, 6)", *T\OnPrimaryContR, *T\OnPrimaryContG, *T\OnPrimaryContB)
-
-  NeonF_RoundRectGrad(238, 378, 170, 96, 20, *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 1.0,
+  ; ClipRound demo: diagonal gradient + circles clipped to a 28px rounded pill
+  NeonF_ClipRoundBegin(ox + 20, oy + 154, 520, 82, 28)
+  NeonF_RoundRectGrad(ox + 10, oy + 144, 540, 102, 0, *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 1.0,
                       *T\TertiaryR, *T\TertiaryG, *T\TertiaryB, 1.0, #True)
-  Neon_TextCentre(*Neon_FontSmall, 238, 170, 418, "Horizontal Gradient", *T\OnPrimaryR, *T\OnPrimaryG, *T\OnPrimaryB)
+  NeonF_Circle(ox + 42, oy + 162, 42, 1.0, 1.0, 1.0, 0.25)
+  NeonF_Circle(ox + 518, oy + 228, 48, 1.0, 1.0, 1.0, 0.22)
+  Neon_Text(*Neon_FontBold, ox + 44, oy + 186, "Clipped cleanly via NeonF_ClipRoundBegin / End", *T\OnPrimaryR, *T\OnPrimaryG, *T\OnPrimaryB)
+  NeonF_ClipRoundEnd()
+  NeonF_RoundBorder(ox + 20, oy + 154, 520, 82, 28, 1.5, *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB, 0.25)
 
-  NeonF_RoundRectGrad(428, 378, 176, 96, 20, *T\SecondaryContR, *T\SecondaryContG, *T\SecondaryContB, 1.0,
-                      *T\PrimaryContR, *T\PrimaryContG, *T\PrimaryContB, 1.0, #False)
-  NeonF_RoundBorder(428, 378, 176, 96, 20, 2.0, *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 0.9)
-  Neon_TextCentre(*Neon_FontSmall, 428, 176, 418, "Gradient + Border", *T\OnPrimaryContR, *T\OnPrimaryContG, *T\OnPrimaryContB)
-
-  ; Vector icons row
-  For i = 1 To 10
-    Protected ix.f = 56 + (i - 1) * 56
-    NeonF_Circle(ix + 16, 540, 22, *T\SurfaceHighR, *T\SurfaceHighG, *T\SurfaceHighB)
-    NeonF_Icon(i, ix + 16, 540, 20, *T\PrimaryR, *T\PrimaryG, *T\PrimaryB)
+  ; All 31 SDF vector icons laid out with NeonF_LayoutWrap!
+  NeonF_Card(ox, oy + 272, 560, 314, "31 Built-in SDF Icons (laid out with NeonF_LayoutWrap)", #NEONF_CARD_ELEVATED, 2.0, SliderRad)
+  NeonF_LayoutWrap(ox + 18, oy + 332, 524, 240, 10, 10, 4)
+  For i = 1 To 31
+    NeonF_LayoutNext(42, 42, @ix, @iy)
+    NeonF_Circle(ix + 21, iy + 21, 20, *T\SurfaceHighR, *T\SurfaceHighG, *T\SurfaceHighB)
+    NeonF_Icon(i, ix + 21, iy + 21, 18, *T\PrimaryR, *T\PrimaryG, *T\PrimaryB)
   Next
-  Neon_Text(*Neon_FontSmall, 48, 586, "Every curve, arc, border, shadow, and icon is rendered analytically in GLSL 1.40.", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
+  NeonF_LayoutEnd()
 
-  ; Side-by-side comparison: Standard Neon UI vs Curved Flutter UI
-  NeonF_Card(652, 314, 604, 354, "Coexistence: Standard Neon UI + Curved UI", #NEONF_CARD_OUTLINED, 0.0, SliderRad)
-  Neon_Panel(676, 378, 266, 256, "Standard GlUIChrome", Neon_C_AccR, Neon_C_AccG, Neon_C_AccB)
-  If Neon_Button(696, 428, 226, 36, "Standard Button", #False) : StatusMsg = "Clicked standard Neon_Button" : EndIf
-  If Neon_Button(696, 478, 226, 36, "Standard Lit", #True) : StatusMsg = "Clicked standard lit button" : EndIf
-  Neon_Text(*Neon_FontSmall, 696, 536, "Unchanged crisp square chrome", Neon_C_DimR, Neon_C_DimG, Neon_C_DimB)
+  ; Right column: Side-by-side coexistence with standard GlUIChrome
+  NeonF_Card(ox + 576, oy, 574, 586, "Coexistence: Standard GlUIChrome + Curved GlUIFlutter", #NEONF_CARD_OUTLINED, 0.0, SliderRad)
+  Neon_Panel(ox + 598, oy + 62, 256, 496, "Standard GlUIChrome", Neon_C_AccR, Neon_C_AccG, Neon_C_AccB)
+  If Neon_Button(ox + 616, oy + 112, 220, 36, "Standard Button", #False) : StatusMsg = "Standard Neon_Button" : EndIf
+  If Neon_Button(ox + 616, oy + 160, 220, 36, "Standard Lit", #True) : StatusMsg = "Standard lit button" : EndIf
+  Neon_Text(*Neon_FontSmall, ox + 616, oy + 220, "Unchanged crisp square", Neon_C_DimR, Neon_C_DimG, Neon_C_DimB)
+  Neon_Text(*Neon_FontSmall, ox + 616, oy + 240, "application chrome.", Neon_C_DimR, Neon_C_DimG, Neon_C_DimB)
 
-  NeonF_Card(966, 378, 266, 256, "Curved GlUIFlutter", #NEONF_CARD_ELEVATED, 3.0, 20.0)
-  If NeonF_Button(986, 444, 226, 40, "Curved Filled", #NEONF_BTN_FILLED) : StatusMsg = "Clicked curved NeonF_Button" : EndIf
-  If NeonF_Button(986, 498, 226, 40, "Curved Tonal", #NEONF_BTN_TONAL) : StatusMsg = "Clicked curved tonal button" : EndIf
-  Neon_Text(*Neon_FontSmall, 986, 558, "Smooth SDF curves & shadows", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
+  NeonF_Card(ox + 872, oy + 62, 256, 496, "Curved GlUIFlutter", #NEONF_CARD_ELEVATED, 3.0, 20.0)
+  If NeonF_Button(ox + 890, oy + 124, 220, 40, "Curved Filled", #NEONF_BTN_FILLED) : StatusMsg = "Curved NeonF_Button" : EndIf
+  If NeonF_Button(ox + 890, oy + 178, 220, 40, "Curved Tonal", #NEONF_BTN_TONAL) : StatusMsg = "Curved tonal button" : EndIf
+  NeonF_RoundRect4(ox + 890, oy + 236, 220, 74, 28, 6, 28, 6, *T\PrimaryContR, *T\PrimaryContG, *T\PrimaryContB)
+  Neon_TextCentre(*Neon_FontSmall, ox + 890, 220, oy + 266, "Leaf shape (28, 6, 28, 6)", *T\OnPrimaryContR, *T\OnPrimaryContG, *T\OnPrimaryContB)
 EndProcedure
 
 ; --- Window setup ---
 GL_HostPrepare()
-Gadget = OpenGLWindow("Neon Arcade - Flutter-Style UI Gallery", #FG_W, #FG_H,
+Gadget = OpenGLWindow("Neon Arcade - Complete Flutter-Style UI Gallery", #FG_W, #FG_H,
                       #PB_Window_SystemMenu | #PB_Window_ScreenCentered | #PB_Window_SizeGadget | #PB_Window_MaximizeGadget)
 If Not Gadget : MessageRequester("FlutterGallery", "Could not open OpenGL window.") : End 1 : EndIf
 Util_BaseWidth = #FG_W : Util_BaseHeight = #FG_H
@@ -268,6 +384,7 @@ EndIf
 Neon_ChromeFonts(1.0)
 NeonF_ThemeDark()
 NeonF_Init()
+CreateProceduralAvatarTex()
 
 Global LastUs.q = GL_Micros()
 Global Ev.i, Wheel.i, KeyCode.i, KeyChar.i, MouseDown.b = #False
@@ -309,37 +426,84 @@ Repeat
   Neon_ChromeBeginFrame(WindowMouseX(Util_MainWindowID), WindowMouseY(Util_MainWindowID), MouseDown, Wheel, KeyCode, KeyChar, dt)
   If GL_KeyHeld(#GL_Key_Control) : Neon_KeyCtrl = #True : EndIf
 
-  ; Top navigation bar
-  NeonF_RoundRect(24, 16, 1232, 54, 27, NeonF_Theme\SurfaceLowR, NeonF_Theme\SurfaceLowG, NeonF_Theme\SurfaceLowB)
-  Neon_Text(*Neon_FontBold, 48, 34, "NeonF Curved UI Gallery", NeonF_Theme\OnSurfaceR, NeonF_Theme\OnSurfaceG, NeonF_Theme\OnSurfaceB)
-  ActiveScreen = NeonF_TabBar(1, 360, 23, 520, 40, "Controls & Theme|Forms & Lists|Curves & Side-by-Side", ActiveScreen, #NEONF_TABS_PILL)
-  If NeonF_Button(1096, 25, 144, 36, StringField("Light Mode|Dark Mode", DarkMode + 1, "|"), #NEONF_BTN_TONAL)
-    DarkMode ! 1
-  EndIf
+  ; Top Material AppBar
+  Define leadClick.i = 0
+  Define barAct.i = NeonF_AppBar(16, 12, 1248, 52, "NeonF Complete Flutter-Style Gallery",
+                                 #NEONF_ICON_MENU, @leadClick, StatusMsg,
+                                 #NEONF_ICON_EYE, #NEONF_ICON_REFRESH, #NEONF_ICON_MORE_VERT)
+  If leadClick : DrawerOpen = 1 : EndIf
+  If barAct = 1 : DarkMode ! 1 : EndIf
+  If barAct = 2 : NeonF_SnackBarShow("Refreshed live preview", "UNDO", 3.0) : EndIf
+  If barAct = 3 : NeonF_PopupOpen(900, 1044, 68, 220) : EndIf
+
+  ; Left NavigationRail
+  ActiveScreen = NeonF_NavRail(1, 16, 76, 86, 628, "Controls|Forms|Pickers|Overlays|Curves",
+                               Str(#NEONF_ICON_SETTINGS) + "|" + Str(#NEONF_ICON_FILE) + "|" +
+                               Str(#NEONF_ICON_STAR) + "|" + Str(#NEONF_ICON_HOME) + "|" + Str(#NEONF_ICON_EYE),
+                               ActiveScreen, #False)
 
   Select ActiveScreen
-    Case 0 : DrawControlsScreen()
-    Case 1 : DrawFormsScreen()
-    Case 2 : DrawCurvesScreen()
+    Case 0 : DrawControlsScreen(114, 76)
+    Case 1 : DrawFormsScreen(114, 76)
+    Case 2 : DrawPickersScreen(114, 76)
+    Case 3 : DrawOverlaysScreen(114, 76)
+    Case 4 : DrawCurvesScreen(114, 76)
   EndSelect
 
-  ; Bottom status pill
-  NeonF_RoundRect(24, 680, 1232, 28, 14, NeonF_Theme\SurfaceContR, NeonF_Theme\SurfaceContG, NeonF_Theme\SurfaceContB)
-  Neon_Text(*Neon_FontSmall, 40, 687, StatusMsg, NeonF_Theme\OnSurfaceVarR, NeonF_Theme\OnSurfaceVarG, NeonF_Theme\OnSurfaceVarB)
-
-  ; Modal dialog (when open)
-  If DialogVisible
-    NeonF_DialogBegin(500, "Material Modal Dialog", 440, 220, "Background controls are blocked while this dialog is open.")
-    Neon_Text(*Neon_FontUI, NeonF_DialogX + 24, NeonF_DialogY + 92,
-              "Curved 28 px corners, elevation 5 shadow, dimmed scrim.",
-              NeonF_Theme\OnSurfaceR, NeonF_Theme\OnSurfaceG, NeonF_Theme\OnSurfaceB)
-    If NeonF_Button(NeonF_DialogX + NeonF_DialogW - 224, NeonF_DialogY + NeonF_DialogH - 58, 92, 38, "Cancel", #NEONF_BTN_TEXT)
-      DialogVisible = #False : StatusMsg = "Dialog cancelled"
+  ; Slide-in NavigationDrawer
+  If NeonF_DrawerBegin(910, @DrawerOpen, 290, "NeonF Gallery", "Material 3 Curved Kit")
+    NeonF_DrawerSection("SCREENS")
+    If NeonF_DrawerItem("Controls & Theme", #NEONF_ICON_SETTINGS, Bool(ActiveScreen = 0)) : ActiveScreen = 0 : DrawerOpen = 0 : EndIf
+    If NeonF_DrawerItem("Forms & DataTable", #NEONF_ICON_FILE, Bool(ActiveScreen = 1), "NEW") : ActiveScreen = 1 : DrawerOpen = 0 : EndIf
+    If NeonF_DrawerItem("Date / Time / Color", #NEONF_ICON_STAR, Bool(ActiveScreen = 2)) : ActiveScreen = 2 : DrawerOpen = 0 : EndIf
+    If NeonF_DrawerItem("Nav & Overlays", #NEONF_ICON_HOME, Bool(ActiveScreen = 3)) : ActiveScreen = 3 : DrawerOpen = 0 : EndIf
+    If NeonF_DrawerItem("Curves & 31 Icons", #NEONF_ICON_EYE, Bool(ActiveScreen = 4)) : ActiveScreen = 4 : DrawerOpen = 0 : EndIf
+    NeonF_DrawerSection("APPEARANCE")
+    If NeonF_DrawerItem(StringField("Switch to Dark|Switch to Light", DarkMode + 1, "|"), #NEONF_ICON_REFRESH)
+      DarkMode ! 1 : DrawerOpen = 0
     EndIf
-    If NeonF_Button(NeonF_DialogX + NeonF_DialogW - 120, NeonF_DialogY + NeonF_DialogH - 58, 96, 38, "Confirm", #NEONF_BTN_FILLED)
-      DialogVisible = #False : StatusMsg = "Dialog confirmed"
+    NeonF_DrawerEnd()
+  EndIf
+
+  ; Slide-up BottomSheet
+  If NeonF_BottomSheetBegin(920, @SheetOpen, 220, "Material Bottom Sheet", #True)
+    Neon_Text(*Neon_FontUI, NeonF_SheetX + 24, NeonF_SheetY + 64,
+              "Slides smoothly from the bottom edge with a pill handle and modal scrim.",
+              NeonF_Theme\OnSurfaceR, NeonF_Theme\OnSurfaceG, NeonF_Theme\OnSurfaceB)
+    If NeonF_Button(NeonF_SheetX + 24, NeonF_SheetY + 124, 180, 40, "Trigger SnackBar", #NEONF_BTN_TONAL)
+      NeonF_SnackBarShow("Action from Bottom Sheet!", "OK", 3.0, #NEONF_BADGE_SUCCESS)
+      SheetOpen = 0
+    EndIf
+    If NeonF_Button(NeonF_SheetX + NeonF_SheetW - 130, NeonF_SheetY + 124, 106, 40, "Dismiss", #NEONF_BTN_FILLED)
+      SheetOpen = 0
+    EndIf
+    NeonF_BottomSheetEnd()
+  EndIf
+
+  ; Modal Dialog
+  If DialogVisible
+    NeonF_DialogBegin(500, "Material Modal Dialog", 440, 210, "Scrim blocks underlying controls while open.")
+    If NeonF_Button(NeonF_DialogX + NeonF_DialogW - 224, NeonF_DialogY + NeonF_DialogH - 56, 92, 38, "Cancel", #NEONF_BTN_TEXT)
+      DialogVisible = #False
+    EndIf
+    If NeonF_Button(NeonF_DialogX + NeonF_DialogW - 120, NeonF_DialogY + NeonF_DialogH - 56, 96, 38, "Confirm", #NEONF_BTN_FILLED)
+      DialogVisible = #False : NeonF_SnackBarShow("Dialog confirmed", "", 2.5, #NEONF_BADGE_SUCCESS)
     EndIf
     NeonF_DialogEnd()
+  EndIf
+
+  ; Overflow / Context PopupMenu
+  If NeonF_PopupBegin(900)
+    If NeonF_PopupItem("Toggle Dark / Light", #NEONF_ICON_EYE, "Ctrl+D", Bool(DarkMode)) : DarkMode ! 1 : EndIf
+    If NeonF_PopupItem("Open Bottom Sheet", #NEONF_ICON_UPLOAD) : SheetOpen = 1 : EndIf
+    If NeonF_PopupItem("Open Modal Dialog", #NEONF_ICON_INFO) : DialogVisible = #True : EndIf
+    NeonF_PopupSeparator()
+    If NeonF_PopupItem("Quit Gallery", #NEONF_ICON_CLOSE, "Alt+F4") : Quit = #True : EndIf
+    NeonF_PopupEnd()
+  EndIf
+
+  If NeonF_SnackBarAction()
+    StatusMsg = "SnackBar action button clicked!"
   EndIf
 
   NeonF_OverlayEnd()
@@ -348,5 +512,6 @@ Repeat
   Delay(4)
 Until Quit
 
+If AvatarTex : glDeleteTextures_(1, @AvatarTex) : EndIf
 NeonF_Shutdown()
 End

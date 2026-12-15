@@ -92,14 +92,19 @@ EndProcedure
 ; Top Material 3 bar with optional leading icon button, title/subtitle, and
 ; up to three trailing icon actions. Returns 1..3 if an action button was
 ; clicked this frame (0 otherwise); *LeadClicked\i is set when leading clicked.
-Procedure.i NeonF_AppBar(X.f, Y.f, W.f, H.f, Title.s, LeadIcon.i = #NEONF_ICON_NONE, *LeadClicked.Integer = 0, Subtitle.s = "", Action1.i = 0, Action2.i = 0, Action3.i = 0)
+Procedure.i NeonF_AppBar(X.f, Y.f, W.f, H.f, Title.s, LeadIcon.i = #NEONF_ICON_NONE, *LeadClicked.Integer = 0, Subtitle.s = "", Action1.i = 0, Action2.i = 0, Action3.i = 0, CenterTitle.b = #False, Flat.b = #False)
   nfEnsureTheme()
   Protected *T.NeonFTheme = @NeonF_Theme
   If *LeadClicked : *LeadClicked\i = #False : EndIf
 
-  NeonF_Shadow(X, Y, W, H, Neon_S(14.0), 1.5)
-  NeonF_RoundRect(X, Y, W, H, Neon_S(14.0), *T\SurfaceLowR, *T\SurfaceLowG, *T\SurfaceLowB, 1.0)
-  NeonF_RoundBorder(X, Y, W, H, Neon_S(14.0), Neon_S(1.0), *T\OutlineVarR, *T\OutlineVarG, *T\OutlineVarB, 0.35)
+  If Flat
+    NeonF_RoundRect(X, Y, W, H, 0.0, *T\SurfaceLowR, *T\SurfaceLowG, *T\SurfaceLowB, 1.0)
+    NeonF_RoundRect(X, Y + H - Neon_S(1.0), W, Neon_S(1.0), 0.0, *T\OutlineVarR, *T\OutlineVarG, *T\OutlineVarB, 0.45)
+  Else
+    NeonF_Shadow(X, Y, W, H, Neon_S(14.0), 1.5)
+    NeonF_RoundRect(X, Y, W, H, Neon_S(14.0), *T\SurfaceLowR, *T\SurfaceLowG, *T\SurfaceLowB, 1.0)
+    NeonF_RoundBorder(X, Y, W, H, Neon_S(14.0), Neon_S(1.0), *T\OutlineVarR, *T\OutlineVarG, *T\OutlineVarB, 0.35)
+  EndIf
 
   Protected btnS.f = nfMin(H - Neon_S(12.0), Neon_S(38.0))
   Protected btnY.f = Y + (H - btnS) * 0.5
@@ -138,7 +143,19 @@ Procedure.i NeonF_AppBar(X.f, Y.f, W.f, H.f, Title.s, LeadIcon.i = #NEONF_ICON_N
   Protected lh.f = Neon_S(18.0) : If *fb : lh = *fb\LineHeight : EndIf
   Protected slh.f = Neon_S(13.0) : If *fs : slh = *fs\LineHeight : EndIf
 
-  If Subtitle <> "" And H >= lh + slh + Neon_S(10.0)
+  If CenterTitle
+    Protected leftMargin.f = leftX - X
+    Protected rightMargin.f = (X + W) - rightX
+    Protected symMargin.f = nfMax(leftMargin, rightMargin)
+    Protected cAvail.f = nfMax(W - symMargin * 2.0, Neon_S(24.0))
+    If Subtitle <> "" And H >= lh + slh + Neon_S(10.0)
+      Protected cty.f = Y + (H - (lh + slh + Neon_S(2.0))) * 0.5
+      Neon_TextCentre(*fb, X, W, cty, Neon_FitText(*fb, Title, cAvail), *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
+      Neon_TextCentre(*fs, X, W, cty + lh + Neon_S(2.0), Neon_FitText(*fs, Subtitle, cAvail), *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
+    Else
+      Neon_TextCentre(*fb, X, W, Y + (H - lh) * 0.5, Neon_FitText(*fb, Title, cAvail), *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
+    EndIf
+  ElseIf Subtitle <> "" And H >= lh + slh + Neon_S(10.0)
     Protected ty.f = Y + (H - (lh + slh + Neon_S(2.0))) * 0.5
     Neon_Text(*fb, leftX, ty, Neon_FitText(*fb, Title, availW), *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
     Neon_Text(*fs, leftX, ty + lh + Neon_S(2.0), Neon_FitText(*fs, Subtitle, availW), *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)

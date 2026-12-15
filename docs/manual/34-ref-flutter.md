@@ -7,11 +7,11 @@ The optional curved Material-style UI kit (chapter 12 introduces it). Include it
 | Constant | Value | Meaning |
 |---|---|---|
 | `#NEONF_CARD_ELEVATED`, `#NEONF_CARD_FILLED`, `#NEONF_CARD_OUTLINED` | 0, 1, 2 | the three surface styles of `NeonF_Card` and `NeonF_ListBegin` |
-| `#NEONF_BTN_FILLED`, `#NEONF_BTN_TONAL`, `#NEONF_BTN_OUTLINED`, `#NEONF_BTN_TEXT`, `#NEONF_BTN_ELEVATED` | 0 to 4 | the five button styles of `NeonF_Button` and `NeonF_IconButton` |
+| `#NEONF_BTN_FILLED`, `#NEONF_BTN_TONAL`, `#NEONF_BTN_OUTLINED`, `#NEONF_BTN_TEXT`, `#NEONF_BTN_ELEVATED`, `#NEONF_BTN_DANGER` | 0 to 5 | the six button styles of `NeonF_Button` and `NeonF_IconButton` (`#NEONF_BTN_DANGER` uses the error colour role for destructive actions) |
 | `#NEONF_BADGE_PRIMARY`, `#NEONF_BADGE_TONAL`, `#NEONF_BADGE_SUCCESS`, `#NEONF_BADGE_WARNING`, `#NEONF_BADGE_ERROR` | 0 to 4 | the colour roles of `NeonF_Badge` |
 | `#NEONF_FIELD_OUTLINED`, `#NEONF_FIELD_FILLED` | 0, 1 | the two visual styles of `NeonF_TextField` |
 | `#NEONF_TABS_PILL`, `#NEONF_TABS_UNDERLINE` | 0, 1 | the two indicator styles of `NeonF_TabBar` |
-| `#NEONF_ICON_NONE`, `#NEONF_ICON_PLUS`, `#NEONF_ICON_CLOSE`, `#NEONF_ICON_CHECK`, `#NEONF_ICON_PLAY`, `#NEONF_ICON_EDIT`, `#NEONF_ICON_SEARCH`, `#NEONF_ICON_MENU`, `#NEONF_ICON_SETTINGS`, `#NEONF_ICON_CHEVRON_DOWN`, `#NEONF_ICON_CHEVRON_UP`, `#NEONF_ICON_CHEVRON_LEFT`, `#NEONF_ICON_CHEVRON_RIGHT`, `#NEONF_ICON_BACK`, `#NEONF_ICON_FORWARD`, `#NEONF_ICON_HOME`, `#NEONF_ICON_FOLDER`, `#NEONF_ICON_FILE`, `#NEONF_ICON_SAVE`, `#NEONF_ICON_TRASH`, `#NEONF_ICON_STAR`, `#NEONF_ICON_HEART`, `#NEONF_ICON_REFRESH`, `#NEONF_ICON_INFO`, `#NEONF_ICON_WARNING`, `#NEONF_ICON_LOCK`, `#NEONF_ICON_EYE`, `#NEONF_ICON_VOLUME`, `#NEONF_ICON_DOWNLOAD`, `#NEONF_ICON_UPLOAD`, `#NEONF_ICON_MORE_VERT`, `#NEONF_ICON_MINUS` | 0 to 31 | the built-in SDF vector icons drawn by `NeonF_Icon`, `NeonF_FAB`, `NeonF_IconButton`, `NeonF_AppBar`, `NeonF_NavRail`, `NeonF_NavBar`, `NeonF_DrawerItem` and `NeonF_PopupItem` |
+| `#NEONF_ICON_NONE`, `#NEONF_ICON_PLUS`, `#NEONF_ICON_CLOSE`, `#NEONF_ICON_CHECK`, `#NEONF_ICON_PLAY`, `#NEONF_ICON_EDIT`, `#NEONF_ICON_SEARCH`, `#NEONF_ICON_MENU`, `#NEONF_ICON_SETTINGS`, `#NEONF_ICON_CHEVRON_DOWN`, `#NEONF_ICON_CHEVRON_UP`, `#NEONF_ICON_CHEVRON_LEFT`, `#NEONF_ICON_CHEVRON_RIGHT`, `#NEONF_ICON_BACK`, `#NEONF_ICON_FORWARD`, `#NEONF_ICON_HOME`, `#NEONF_ICON_FOLDER`, `#NEONF_ICON_FILE`, `#NEONF_ICON_SAVE`, `#NEONF_ICON_TRASH`, `#NEONF_ICON_STAR`, `#NEONF_ICON_HEART`, `#NEONF_ICON_REFRESH`, `#NEONF_ICON_INFO`, `#NEONF_ICON_WARNING`, `#NEONF_ICON_LOCK`, `#NEONF_ICON_EYE`, `#NEONF_ICON_VOLUME`, `#NEONF_ICON_DOWNLOAD`, `#NEONF_ICON_UPLOAD`, `#NEONF_ICON_MORE_VERT`, `#NEONF_ICON_MINUS`, `#NEONF_ICON_COPY`, `#NEONF_ICON_PAUSE`, `#NEONF_ICON_POWER`, `#NEONF_ICON_SHIELD`, `#NEONF_ICON_LIST`, `#NEONF_ICON_GLOBE`, `#NEONF_ICON_PALETTE`, `#NEONF_ICON_WIFI`, `#NEONF_ICON_TUNE`, `#NEONF_ICON_BELL`, `#NEONF_ICON_EXPAND` | 0 to 42 | the 42 built-in SDF vector icons drawn by `NeonF_Icon`, `NeonF_Button`, `NeonF_FAB`, `NeonF_IconButton`, `NeonF_AppBar`, `NeonF_NavRail`, `NeonF_NavBar`, `NeonF_DrawerItem`, `NeonF_PopupItem` and `NeonF_SwitchTile` |
 | `#NEONF_LOG_ROUNDRECT`, `#NEONF_LOG_BORDER`, `#NEONF_LOG_SHADOW`, `#NEONF_LOG_CIRCLE`, `#NEONF_LOG_RING`, `#NEONF_LOG_ARC`, `#NEONF_LOG_SEGMENT`, `#NEONF_LOG_RIPPLE` | 1 to 8 | the primitive kinds recorded in `NeonF_Log()` |
 | `#NEONF_ALIGN_START`, `#NEONF_ALIGN_CENTER`, `#NEONF_ALIGN_END`, `#NEONF_ALIGN_SPACE_BETWEEN`, `#NEONF_ALIGN_SPACE_EVENLY` | 0 to 4 | the main-axis alignment modes of `NeonF_LayoutFlexBegin` |
 | `#NEONF_TYPE_DISPLAY`, `#NEONF_TYPE_HEADLINE`, `#NEONF_TYPE_TITLE`, `#NEONF_TYPE_BODY`, `#NEONF_TYPE_LABEL` | 0 to 4 | the five Material 3 typography scale roles of `NeonF_FontOf` and `NeonF_Text` |
@@ -177,7 +177,7 @@ Draws a pill badge at `X`, `Y` in one of the `#NEONF_BADGE_*` roles, or a small 
 
 ### NeonF_Button
 
-Draws a curved button (`#NEONF_BTN_FILLED`, `_TONAL`, `_OUTLINED`, `_TEXT` or `_ELEVATED`) with hover state layer and clipped click ripple, registering a hot zone for pointer and pad navigation. A negative `Radius` makes a full pill (`H / 2`). Returns `#True` on the frame clicked.
+Draws a curved button (`#NEONF_BTN_FILLED`, `_TONAL`, `_OUTLINED`, `_TEXT`, `_ELEVATED` or `#NEONF_BTN_DANGER`) with hover state layer, clipped click ripple and optional leading SDF `Icon` (`#NEONF_ICON_*`), registering a hot zone for pointer and pad navigation. A negative `Radius` makes a full pill (`H / 2`). Returns `#True` on the frame clicked.
 
 ### NeonF_FAB
 
@@ -225,7 +225,7 @@ Draws an anti-aliased circular progress ring centred at `CX`, `CY`. Pass `Value`
 
 ### NeonF_TextField
 
-Draws a curved single-line text input in `#NEONF_FIELD_OUTLINED` (with focus ring and floating top label) or `#NEONF_FIELD_FILLED` (top-rounded fill and active bottom bar). Supports click-to-caret placement, horizontal scrolling, blinking caret, `Ctrl+A`/`C`/`X`/`V`, `Home`/`End`/`Left`/`Right`, `Backspace`/`Delete`, `Escape` and `Neon_ChromeBeginNav` submission. Returns `#True` when `Return` is pressed.
+Draws a curved single-line text input in `#NEONF_FIELD_OUTLINED` (with focus ring and floating top label) or `#NEONF_FIELD_FILLED` (top-rounded fill and active bottom bar). Supports click-to-caret placement, horizontal scrolling, blinking caret, `Ctrl+A`/`C`/`X`/`V`, `Home`/`End`/`Left`/`Right`, `Backspace`/`Delete`, `Escape` and `Neon_ChromeBeginNav` submission. Passing `ObscureText = #True` masks displayed characters with bullets while editing the real text in `*Text\s` and disables `Ctrl+C`/`Ctrl+X` clipboard copying. Returns `#True` when `Return` is pressed.
 
 ### NeonF_TabBar
 
@@ -267,7 +267,7 @@ Ends the modal dialog scope started by `NeonF_DialogBegin`.
 
 ### NeonF_AppBar
 
-Draws a curved top application bar with `Title`, optional `Subtitle`, optional leading icon button (`LeadIcon`, reporting clicks in `*LeadClicked\i`) and up to three trailing icon action buttons (`Action1` to `Action3`). Returns 1, 2 or 3 on the frame the matching action button is clicked, else 0.
+Draws a top application bar with `Title`, optional `Subtitle`, optional leading icon button (`LeadIcon`, reporting clicks in `*LeadClicked\i`) and up to three trailing icon action buttons (`Action1` to `Action3`). Passing `CenterTitle = #True` centres `Title` and `Subtitle` horizontally across the full bar width; passing `Flat = #True` renders a flush zero-elevation surface with sharp corners and a subtle bottom hairline instead of a floating rounded card. Returns 1, 2 or 3 on the frame the matching action button is clicked, else 0.
 
 ### NeonF_NavRail
 
@@ -455,7 +455,7 @@ Computes the next cell's canvas rectangle `(*OutX\f, *OutY\f, *OutW\f, *OutH\f)`
 
 ### NeonF_ScrollViewBegin
 
-Opens a general scrollable curved viewport at `(X, Y, W, H)` over arbitrary child content of height `ContentH`, applying `NeonF_ClipRoundBegin` clipping, mouse-wheel scrolling on `*ScrollY\f` and an optional vertical pill scrollbar (`ShowBar`). Position child widgets relative to `Y - NeonF_ScrollOffsetY()` and close with `NeonF_ScrollViewEnd`.
+Opens a general scrollable viewport at `(X, Y, W, H)` over arbitrary child content of height `ContentH`, applying clipping, mouse-wheel scrolling on `*ScrollY\f` and an optional vertical pill scrollbar (`ShowBar`). When `DrawSurface` is `#True` (the default), draws a filled rounded container surface and border; pass `DrawSurface = #False` for a transparent clipping scroll viewport (defaulting to sharp corners unless a positive `Radius` is given). Position child widgets relative to `Y - NeonF_ScrollOffsetY()` and close with `NeonF_ScrollViewEnd`.
 
 ### NeonF_ScrollOffsetY
 
@@ -471,7 +471,11 @@ Draws Material 3 helper text or red error text below a field rectangle `(X, Y, W
 
 ### NeonF_ValidatedField
 
-Combines `NeonF_TextField` with live validation feedback: draws an error border when `ErrorText` is non-empty, enforces `MaxLen` (when greater than 0), and renders helper/error captions and character count via `NeonF_FieldDecorate`. Returns `#True` when Return is pressed.
+Combines `NeonF_TextField` with live validation feedback: draws an error border when `ErrorText` is non-empty, enforces `MaxLen` (when greater than 0), optionally masks password characters (`ObscureText`), and renders helper/error captions and character count via `NeonF_FieldDecorate`. Returns `#True` when Return is pressed.
+
+### NeonF_SwitchTile
+
+Draws a list-tile toggle row with optional leading `Icon`, left-aligned `Title` and optional `Subtitle`, and a right-aligned animated Material 3 switch pill, optionally backed by a rounded surface card (`DrawSurface`). Clicking anywhere on the row toggles `*State\i` with a clipped ink ripple and returns `#True`.
 
 ### NeonF_TreeBegin
 
@@ -552,3 +556,19 @@ Advances a frame-rate-independent, sub-stepped damped harmonic spring keyed by `
 ### NeonF_GlassCard
 
 Draws a frosted-glass translucent curved surface at `(X, Y, W, H)` by capturing the live framebuffer pixels behind the rectangle and applying a multi-ring GPU Kawase blur with a tonal tint (`TintAlpha`) and crisp specular rim highlight.
+
+### NeonF_MirrorRect
+
+Captures the live framebuffer rectangle `(X, Y, W, H)` and blits it back flipped horizontally (`FlipX`) and/or vertically (`FlipY`) in a single GPU pass with blending disabled, for windshield HUD reflection or mirrored panes.
+
+### NeonF_MirrorBegin
+
+Begins a scoped mirrored drawing region at `(X, Y, W, H)` (defaulting to the full canvas when `W` or `H` is 0 or less), clipping child drawing until `NeonF_MirrorEnd` flips the region according to `FlipX` and `FlipY`.
+
+### NeonF_MirrorEnd
+
+Ends the mirrored region started by `NeonF_MirrorBegin`, clears its scissor and flips the rendered pixels horizontally and/or vertically via `NeonF_MirrorRect`.
+
+### NeonF_TextMirrored
+
+Draws `Text` at `(X, Y)` in canvas units using `*Font` with each glyph's position and texture coordinates flipped horizontally (`FlipX`) and/or vertically (`FlipY`), allowing mirrored HUD labels over an un-mirrored background.

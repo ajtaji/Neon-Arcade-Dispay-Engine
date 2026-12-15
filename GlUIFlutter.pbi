@@ -37,6 +37,7 @@
 #NEONF_BTN_OUTLINED  = 2
 #NEONF_BTN_TEXT      = 3
 #NEONF_BTN_ELEVATED  = 4
+#NEONF_BTN_DANGER    = 5
 
 #NEONF_BADGE_PRIMARY = 0
 #NEONF_BADGE_TONAL   = 1
@@ -82,6 +83,17 @@
 #NEONF_ICON_UPLOAD        = 29
 #NEONF_ICON_MORE_VERT     = 30
 #NEONF_ICON_MINUS         = 31
+#NEONF_ICON_COPY          = 32
+#NEONF_ICON_PAUSE         = 33
+#NEONF_ICON_POWER         = 34
+#NEONF_ICON_SHIELD        = 35
+#NEONF_ICON_LIST          = 36
+#NEONF_ICON_GLOBE         = 37
+#NEONF_ICON_PALETTE       = 38
+#NEONF_ICON_WIFI          = 39
+#NEONF_ICON_TUNE          = 40
+#NEONF_ICON_BELL          = 41
+#NEONF_ICON_EXPAND        = 42
 
 #NEONF_LOG_ROUNDRECT = 1
 #NEONF_LOG_BORDER    = 2
@@ -638,6 +650,12 @@ Procedure.s nfFragmentSource()
                   "    sum += texture(uTex, clamp(uv + vec2( 0.0, -t3.y), 0.0, 1.0)).rgb * 0.04;" + #LF$ +
                   "    vec3 tinted = mix(sum, uColorA.rgb, uColorA.a);" + #LF$ +
                   "    outCol = vec4(tinted, alpha);" + #LF$ +
+                  "  } else if (uMode == 10) {" + #LF$ +
+                  "    vec2 uv = (vLocal + uHalfSize) / max(uHalfSize * 2.0, vec2(0.001));" + #LF$ +
+                  "    uv.y = 1.0 - uv.y;" + #LF$ +
+                  "    if (uExtra.x > 0.5) uv.x = 1.0 - uv.x;" + #LF$ +
+                  "    if (uExtra.y > 0.5) uv.y = 1.0 - uv.y;" + #LF$ +
+                  "    outCol = texture(uTex, clamp(uv, 0.0, 1.0));" + #LF$ +
                   "  }" + #LF$ +
                   "  FragColor = vec4(outCol.rgb, outCol.a * clipMask);" + #LF$ +
                   "}" + #LF$
@@ -803,8 +821,12 @@ Procedure nfDrawQuad(qx.f, qy.f, qw.f, qh.f, cx.f, cy.f, Mode.i,
   *p\f = nx2 : *p + 4 : *p\f = ny2 : *p + 4 : *p\f = lx2 : *p + 4 : *p\f = ly2 : *p + 4
   *p\f = nx2 : *p + 4 : *p\f = ny1 : *p + 4 : *p\f = lx2 : *p + 4 : *p\f = ly1 : *p + 4
 
-  glEnable_(#GL_BLEND)
-  glBlendFunc_(#GL_SRC_ALPHA, #GL_ONE_MINUS_SRC_ALPHA)
+  If Mode = 10
+    glDisable_(#GL_BLEND)
+  Else
+    glEnable_(#GL_BLEND)
+    glBlendFunc_(#GL_SRC_ALPHA, #GL_ONE_MINUS_SRC_ALPHA)
+  EndIf
   glUseProgram(nfProgram)
   glUniform1i(nfLocMode, Mode)
   glUniform2f(nfLocHalfSize, hsX, hsY)
@@ -813,7 +835,7 @@ Procedure nfDrawQuad(qx.f, qy.f, qw.f, qh.f, cx.f, cy.f, Mode.i,
   glUniform4f(nfLocColorB, br, bg, bb, ba)
   glUniform4f(nfLocExtra, e1, e2, e3, e4)
   glUniform2f(nfLocCenter, cx, cy)
-  If nfClipDepth > 0 And Mode <> 5
+  If nfClipDepth > 0 And Mode <> 5 And Mode <> 10
     Protected topC.i = nfClipDepth - 1
     glUniform4f(nfLocClipRect, nfClipStack(topC)\X, nfClipStack(topC)\Y, nfClipStack(topC)\W, nfClipStack(topC)\H)
     glUniform1f(nfLocClipRadius, nfClipStack(topC)\R)
@@ -830,6 +852,7 @@ Procedure nfDrawQuad(qx.f, qy.f, qw.f, qh.f, cx.f, cy.f, Mode.i,
   glBufferSubData(#GL_ARRAY_BUFFER, 0, 96, *nfQuadBuf)
   glDrawArrays_(#GL_TRIANGLES, 0, 6)
   glBindVertexArray(0)
+  If Mode = 10 : glEnable_(#GL_BLEND) : EndIf
   GL_StatDrawCalls + 1 : GL_StatBufferUploads + 1
 EndProcedure
 
@@ -1063,11 +1086,15 @@ EndProcedure
 Procedure nfDrawGlassQuad(X.f, Y.f, W.f, H.f, Radius.f, BlurStrength.f, TintR.f, TintG.f, TintB.f, TintA.f)
   If W <= 0.0 Or H <= 0.0 Or Util_BaseWidth <= 0.0 Or Util_BaseHeight <= 0.0 : ProcedureReturn : EndIf
   If Not nfProgram : If Not NeonF_Init() : ProcedureReturn : EndIf : EndIf
-  Protected sx.f = GL_ViewportW / Util_BaseWidth, sy.f = GL_ViewportH / Util_BaseHeight
+  Protected Dim vp.l(3)
+  glGetIntegerv_(#GL_VIEWPORT, @vp(0))
+  Protected vpX.i = vp(0), vpY.i = vp(1), vpW.i = vp(2), vpH.i = vp(3)
+  If vpW <= 0 Or vpH <= 0 : vpX = GL_ViewportX : vpY = GL_ViewportY : vpW = GL_ViewportW : vpH = GL_ViewportH : EndIf
+  Protected sx.f = vpW / Util_BaseWidth, sy.f = vpH / Util_BaseHeight
   Protected pw.i = Int(W * sx), ph.i = Int(H * sy)
   If pw < 2 Or ph < 2 : ProcedureReturn : EndIf
-  Protected px.i = GL_ViewportX + Int(X * sx)
-  Protected py.i = GL_ViewportY + GL_ViewportH - (Int(Y * sy) + ph)
+  Protected px.i = vpX + Int(X * sx)
+  Protected py.i = vpY + vpH - (Int(Y * sy) + ph)
   If px < 0 : px = 0 : EndIf : If py < 0 : py = 0 : EndIf
 
   If Not nfGlassTex : glGenTextures_(1, @nfGlassTex) : EndIf
@@ -1091,6 +1118,43 @@ Procedure nfDrawGlassQuad(X.f, Y.f, W.f, H.f, Radius.f, BlurStrength.f, TintR.f,
   nfDrawQuad(X - 1.0, Y - 1.0, W + 2.0, H + 2.0, X + W * 0.5, Y + H * 0.5,
              9, W * 0.5, H * 0.5, rad, rad, rad, rad, TintR, TintG, TintB, TintA,
              0.0, 0.0, 0.0, 0.0, 1.0 / pw, 1.0 / ph, blurS, 0.0)
+EndProcedure
+
+; Private helper for exact horizontal/vertical framebuffer mirror blit (Mode 10).
+Procedure nfDrawMirrorQuad(X.f, Y.f, W.f, H.f, FlipX.b, FlipY.b)
+  If (Not FlipX And Not FlipY) Or W <= 0.0 Or H <= 0.0 : ProcedureReturn : EndIf
+  If Util_BaseWidth <= 0.0 Or Util_BaseHeight <= 0.0 : ProcedureReturn : EndIf
+  If Not nfProgram : If Not NeonF_Init() : ProcedureReturn : EndIf : EndIf
+  Protected Dim vp.l(3)
+  glGetIntegerv_(#GL_VIEWPORT, @vp(0))
+  Protected vpX.i = vp(0), vpY.i = vp(1), vpW.i = vp(2), vpH.i = vp(3)
+  If vpW <= 0 Or vpH <= 0 : vpX = GL_ViewportX : vpY = GL_ViewportY : vpW = GL_ViewportW : vpH = GL_ViewportH : EndIf
+  Protected sx.f = vpW / Util_BaseWidth, sy.f = vpH / Util_BaseHeight
+  Protected pw.i = Int(Round(W * sx, #PB_Round_Nearest)), ph.i = Int(Round(H * sy, #PB_Round_Nearest))
+  If pw < 1 Or ph < 1 : ProcedureReturn : EndIf
+  Protected px.i = vpX + Int(Round(X * sx, #PB_Round_Nearest))
+  Protected py.i = vpY + vpH - (Int(Round(Y * sy, #PB_Round_Nearest)) + ph)
+  If px < 0 : px = 0 : EndIf : If py < 0 : py = 0 : EndIf
+
+  If Not nfGlassTex : glGenTextures_(1, @nfGlassTex) : EndIf
+  glBindTexture_(#GL_TEXTURE_2D, nfGlassTex)
+  glTexParameteri_(#GL_TEXTURE_2D, #GL_TEXTURE_MIN_FILTER, #GL_NEAREST)
+  glTexParameteri_(#GL_TEXTURE_2D, #GL_TEXTURE_MAG_FILTER, #GL_NEAREST)
+  glTexParameteri_(#GL_TEXTURE_2D, #GL_TEXTURE_WRAP_S, #GL_CLAMP_TO_EDGE)
+  glTexParameteri_(#GL_TEXTURE_2D, #GL_TEXTURE_WRAP_T, #GL_CLAMP_TO_EDGE)
+  If pw <> nfGlassW Or ph <> nfGlassH
+    glTexImage2D_(#GL_TEXTURE_2D, 0, #GL_RGBA, pw, ph, 0, #GL_RGBA, #GL_UNSIGNED_BYTE, #Null)
+    nfGlassW = pw : nfGlassH = ph
+  EndIf
+  glCopyTexSubImage2D_(#GL_TEXTURE_2D, 0, 0, 0, px, py, pw, ph)
+
+  glUseProgram(nfProgram)
+  glActiveTexture(#GL_TEXTURE0)
+  glBindTexture_(#GL_TEXTURE_2D, nfGlassTex)
+  glUniform1i(nfLocTex, 0)
+  nfDrawQuad(X, Y, W, H, X + W * 0.5, Y + H * 0.5,
+             10, W * 0.5, H * 0.5, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0,
+             0.0, 0.0, 0.0, 0.0, Bool(FlipX), Bool(FlipY), 0.0, 0.0)
 EndProcedure
 
 ; Draw a crisp scalable SDF vector icon centered at (CX, CY).
@@ -1225,6 +1289,70 @@ Procedure NeonF_Icon(Icon.i, CX.f, CY.f, Size.f, R.f, G.f, B.f, A.f = 1.0)
       NeonF_Circle(CX, CY + s * 0.48, th * 0.7, R, G, B, A)
     Case #NEONF_ICON_MINUS
       NeonF_Segment(CX - s * 0.64, CY, CX + s * 0.64, CY, th, R, G, B, A)
+    Case #NEONF_ICON_COPY
+      NeonF_RoundBorder(CX - s * 0.26, CY - s * 0.30, s * 0.92, s * 1.02, s * 0.16, th * 0.95, R, G, B, A)
+      NeonF_Segment(CX - s * 0.60, CY + s * 0.34, CX - s * 0.60, CY - s * 0.60, th * 0.95, R, G, B, A)
+      NeonF_Segment(CX - s * 0.60, CY - s * 0.60, CX + s * 0.28, CY - s * 0.60, th * 0.95, R, G, B, A)
+    Case #NEONF_ICON_PAUSE
+      NeonF_RoundRect(CX - s * 0.44, CY - s * 0.58, s * 0.30, s * 1.16, s * 0.10, R, G, B, A)
+      NeonF_RoundRect(CX + s * 0.14, CY - s * 0.58, s * 0.30, s * 1.16, s * 0.10, R, G, B, A)
+    Case #NEONF_ICON_POWER
+      NeonF_Arc(CX, CY + s * 0.06, s * 0.66, th, -#PI * 0.22, #PI * 1.44, R, G, B, A)
+      NeonF_Segment(CX, CY - s * 0.72, CX, CY - s * 0.08, th, R, G, B, A)
+    Case #NEONF_ICON_SHIELD
+      NeonF_Segment(CX, CY - s * 0.72, CX - s * 0.60, CY - s * 0.44, th, R, G, B, A)
+      NeonF_Segment(CX, CY - s * 0.72, CX + s * 0.60, CY - s * 0.44, th, R, G, B, A)
+      NeonF_Segment(CX - s * 0.60, CY - s * 0.44, CX - s * 0.54, CY + s * 0.14, th, R, G, B, A)
+      NeonF_Segment(CX + s * 0.60, CY - s * 0.44, CX + s * 0.54, CY + s * 0.14, th, R, G, B, A)
+      NeonF_Segment(CX - s * 0.54, CY + s * 0.14, CX, CY + s * 0.72, th, R, G, B, A)
+      NeonF_Segment(CX + s * 0.54, CY + s * 0.14, CX, CY + s * 0.72, th, R, G, B, A)
+    Case #NEONF_ICON_LIST
+      NeonF_Circle(CX - s * 0.56, CY - s * 0.46, th * 0.62, R, G, B, A)
+      NeonF_Circle(CX - s * 0.56, CY, th * 0.62, R, G, B, A)
+      NeonF_Circle(CX - s * 0.56, CY + s * 0.46, th * 0.62, R, G, B, A)
+      NeonF_Segment(CX - s * 0.22, CY - s * 0.46, CX + s * 0.66, CY - s * 0.46, th, R, G, B, A)
+      NeonF_Segment(CX - s * 0.22, CY, CX + s * 0.66, CY, th, R, G, B, A)
+      NeonF_Segment(CX - s * 0.22, CY + s * 0.46, CX + s * 0.66, CY + s * 0.46, th, R, G, B, A)
+    Case #NEONF_ICON_GLOBE
+      NeonF_Ring(CX, CY, s * 0.72, th * 0.95, R, G, B, A)
+      NeonF_Segment(CX - s * 0.68, CY, CX + s * 0.68, CY, th * 0.85, R, G, B, A)
+      NeonF_Segment(CX, CY - s * 0.68, CX, CY + s * 0.68, th * 0.85, R, G, B, A)
+      NeonF_Arc(CX + s * 0.36, CY, s * 0.74, th * 0.80, #PI * 0.72, #PI * 0.56, R, G, B, A)
+      NeonF_Arc(CX - s * 0.36, CY, s * 0.74, th * 0.80, -#PI * 0.28, #PI * 0.56, R, G, B, A)
+    Case #NEONF_ICON_PALETTE
+      NeonF_Arc(CX, CY, s * 0.72, th, #PI * 0.22, #PI * 1.62, R, G, B, A)
+      NeonF_Segment(CX + s * 0.54, CY + s * 0.46, CX + s * 0.24, CY + s * 0.22, th * 0.9, R, G, B, A)
+      NeonF_Segment(CX + s * 0.24, CY + s * 0.22, CX + s * 0.66, CY - s * 0.08, th * 0.9, R, G, B, A)
+      NeonF_Circle(CX - s * 0.30, CY - s * 0.20, th * 0.65, R, G, B, A)
+      NeonF_Circle(CX, CY - s * 0.36, th * 0.65, R, G, B, A)
+      NeonF_Circle(CX + s * 0.28, CY - s * 0.22, th * 0.65, R, G, B, A)
+      NeonF_Circle(CX - s * 0.26, CY + s * 0.16, th * 0.65, R, G, B, A)
+    Case #NEONF_ICON_WIFI
+      NeonF_Arc(CX, CY + s * 0.46, s * 0.96, th * 0.95, -#PI * 0.76, #PI * 0.52, R, G, B, A)
+      NeonF_Arc(CX, CY + s * 0.46, s * 0.64, th * 0.95, -#PI * 0.74, #PI * 0.48, R, G, B, A)
+      NeonF_Arc(CX, CY + s * 0.46, s * 0.34, th * 0.95, -#PI * 0.72, #PI * 0.44, R, G, B, A)
+      NeonF_Circle(CX, CY + s * 0.52, th * 0.65, R, G, B, A)
+    Case #NEONF_ICON_TUNE
+      NeonF_Segment(CX - s * 0.68, CY - s * 0.44, CX + s * 0.68, CY - s * 0.44, th * 0.85, R, G, B, A)
+      NeonF_Segment(CX - s * 0.68, CY, CX + s * 0.68, CY, th * 0.85, R, G, B, A)
+      NeonF_Segment(CX - s * 0.68, CY + s * 0.44, CX + s * 0.68, CY + s * 0.44, th * 0.85, R, G, B, A)
+      NeonF_Circle(CX - s * 0.24, CY - s * 0.44, th * 0.95, R, G, B, A)
+      NeonF_Circle(CX + s * 0.26, CY, th * 0.95, R, G, B, A)
+      NeonF_Circle(CX - s * 0.14, CY + s * 0.44, th * 0.95, R, G, B, A)
+    Case #NEONF_ICON_BELL
+      NeonF_Arc(CX, CY - s * 0.08, s * 0.48, th, #PI, #PI, R, G, B, A)
+      NeonF_Segment(CX - s * 0.48, CY - s * 0.08, CX - s * 0.56, CY + s * 0.34, th, R, G, B, A)
+      NeonF_Segment(CX + s * 0.48, CY - s * 0.08, CX + s * 0.56, CY + s * 0.34, th, R, G, B, A)
+      NeonF_Segment(CX - s * 0.66, CY + s * 0.36, CX + s * 0.66, CY + s * 0.36, th, R, G, B, A)
+      NeonF_Circle(CX, CY + s * 0.62, th * 0.68, R, G, B, A)
+      NeonF_Segment(CX, CY - s * 0.70, CX, CY - s * 0.56, th, R, G, B, A)
+    Case #NEONF_ICON_EXPAND
+      NeonF_Segment(CX - s * 0.62, CY - s * 0.62, CX - s * 0.16, CY - s * 0.62, th, R, G, B, A)
+      NeonF_Segment(CX - s * 0.62, CY - s * 0.62, CX - s * 0.62, CY - s * 0.16, th, R, G, B, A)
+      NeonF_Segment(CX - s * 0.58, CY - s * 0.58, CX - s * 0.14, CY - s * 0.14, th, R, G, B, A)
+      NeonF_Segment(CX + s * 0.62, CY + s * 0.62, CX + s * 0.16, CY + s * 0.62, th, R, G, B, A)
+      NeonF_Segment(CX + s * 0.62, CY + s * 0.62, CX + s * 0.62, CY + s * 0.16, th, R, G, B, A)
+      NeonF_Segment(CX + s * 0.58, CY + s * 0.58, CX + s * 0.14, CY + s * 0.14, th, R, G, B, A)
   EndSelect
 EndProcedure
 
@@ -1385,7 +1513,7 @@ EndProcedure
 ; ----------------------------------------------------------------------------
 ; BUTTONS, FAB & ICON BUTTON
 ; ----------------------------------------------------------------------------
-Procedure.b NeonF_Button(X.f, Y.f, W.f, H.f, Label.s, Style.i = #NEONF_BTN_FILLED, Enabled.b = #True, Radius.f = -1.0)
+Procedure.b NeonF_Button(X.f, Y.f, W.f, H.f, Label.s, Style.i = #NEONF_BTN_FILLED, Enabled.b = #True, Radius.f = -1.0, Icon.i = #NEONF_ICON_NONE)
   nfEnsureTheme()
   Protected *T.NeonFTheme = @NeonF_Theme
   Protected rad.f = Radius
@@ -1431,6 +1559,12 @@ Procedure.b NeonF_Button(X.f, Y.f, W.f, H.f, Label.s, Style.i = #NEONF_BTN_FILLE
       stR = fgR : stG = fgG : stB = fgB
       elev = 1.4 + hover * 1.0
       If pressed : elev = 0.8 : EndIf
+    Case #NEONF_BTN_DANGER
+      bgR = *T\ErrorR : bgG = *T\ErrorG : bgB = *T\ErrorB
+      fgR = *T\OnErrorR : fgG = *T\OnErrorG : fgB = *T\OnErrorB
+      stR = fgR : stG = fgG : stB = fgB
+      elev = hover * 1.2
+      If pressed : elev = 0.4 : EndIf
     Default ; #NEONF_BTN_FILLED
       bgR = *T\PrimaryR : bgG = *T\PrimaryG : bgB = *T\PrimaryB
       fgR = *T\OnPrimaryR : fgG = *T\OnPrimaryG : fgB = *T\OnPrimaryB
@@ -1472,8 +1606,23 @@ Procedure.b NeonF_Button(X.f, Y.f, W.f, H.f, Label.s, Style.i = #NEONF_BTN_FILLE
 
   Protected *f.GLFont = *Neon_FontUI
   Protected lh.f = Neon_S(16.0) : If *f : lh = *f\LineHeight : EndIf
-  Protected fit.s = Neon_FitText(*f, Label, W - Neon_S(16.0))
-  Neon_TextCentre(*f, X, W, Y + (H - lh) * 0.5, fit, fgR, fgG, fgB, fgA)
+  If Icon <> #NEONF_ICON_NONE
+    Protected icoS.f = nfMin(H * 0.46, Neon_S(18.0))
+    If Label = ""
+      NeonF_Icon(Icon, X + W * 0.5, Y + H * 0.5, icoS, fgR, fgG, fgB, fgA)
+    Else
+      Protected gap.f = Neon_S(7.0)
+      Protected fitIco.s = Neon_FitText(*f, Label, nfMax(W - Neon_S(20.0) - icoS - gap, Neon_S(8.0)))
+      Protected twIco.f = 0.0 : If *f : twIco = GetGLTextWidth(*f, fitIco) : EndIf
+      Protected grpW.f = icoS + gap + twIco
+      Protected gx.f = X + (W - grpW) * 0.5
+      NeonF_Icon(Icon, gx + icoS * 0.5, Y + H * 0.5, icoS, fgR, fgG, fgB, fgA)
+      Neon_Text(*f, gx + icoS + gap, Y + (H - lh) * 0.5, fitIco, fgR, fgG, fgB, fgA)
+    EndIf
+  Else
+    Protected fit.s = Neon_FitText(*f, Label, W - Neon_S(16.0))
+    Neon_TextCentre(*f, X, W, Y + (H - lh) * 0.5, fit, fgR, fgG, fgB, fgA)
+  EndIf
   ProcedureReturn clicked
 EndProcedure
 
@@ -1560,6 +1709,10 @@ Procedure.b NeonF_IconButton(X.f, Y.f, Size.f, Icon.i, Selected.b = #False, Styl
     bgA = 1.0
     bgR = *T\SecondaryContR : bgG = *T\SecondaryContG : bgB = *T\SecondaryContB
     fgR = *T\OnSecondaryContR : fgG = *T\OnSecondaryContG : fgB = *T\OnSecondaryContB
+  ElseIf Style = #NEONF_BTN_DANGER
+    bgA = 1.0
+    bgR = *T\ErrorR : bgG = *T\ErrorG : bgB = *T\ErrorB
+    fgR = *T\OnErrorR : fgG = *T\OnErrorG : fgB = *T\OnErrorB
   ElseIf Selected
     fgR = *T\PrimaryR : fgG = *T\PrimaryG : fgB = *T\PrimaryB
   EndIf
@@ -2041,7 +2194,7 @@ EndProcedure
 ; ----------------------------------------------------------------------------
 ; MATERIAL 3 TEXT FIELD (Outlined & Filled, full editing parity)
 ; ----------------------------------------------------------------------------
-Procedure.b NeonF_TextField(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = "", Placeholder.s = "", Style.i = #NEONF_FIELD_OUTLINED, *CaretPos.Integer = 0, Enabled.b = #True)
+Procedure.b NeonF_TextField(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = "", Placeholder.s = "", Style.i = #NEONF_FIELD_OUTLINED, *CaretPos.Integer = 0, Enabled.b = #True, ObscureText.b = #False)
   If Not *Text : ProcedureReturn #False : EndIf
   nfEnsureTheme()
   Protected *T.NeonFTheme = @NeonF_Theme
@@ -2079,12 +2232,19 @@ Procedure.b NeonF_TextField(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = ""
   EndIf
   If FindMapElement(nfTextScroll(), key) : scroll = nfTextScroll() : EndIf
 
+  Protected maskCh.s = Chr($2022)
+  If ObscureText And *f
+    If GLFontGlyphState(*f, $2022) <> #GLF_RESIDENT : maskCh = "*" : EndIf
+  EndIf
+  Protected dispText.s = *Text\s
+  If ObscureText And *Text\s <> "" : dispText = LSet("", Len(*Text\s), maskCh) : EndIf
+
   Protected padX.f = Neon_S(14.0)
   If placeAt And *CaretPos And *f
     Protected px.f = Neon_MX - (X + padX) + scroll, before.f = 0.0, upTo.f, ci.i
     caret = Len(*Text\s)
     For ci = 1 To Len(*Text\s)
-      upTo = GetGLTextWidth(*f, Left(*Text\s, ci))
+      upTo = GetGLTextWidth(*f, Left(dispText, ci))
       If px < (before + upTo) * 0.5 : caret = ci - 1 : Break : EndIf
       before = upTo
     Next
@@ -2098,9 +2258,10 @@ Procedure.b NeonF_TextField(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = ""
         Case #PB_Shortcut_A
           Neon_TextAllID = ID : all = #True : caret = Len(*Text\s) : Neon_KeyCode = 0 : shown = #True
         Case #PB_Shortcut_C
-          SetClipboardText(*Text\s) : Neon_KeyCode = 0
+          If Not ObscureText : SetClipboardText(*Text\s) : EndIf
+          Neon_KeyCode = 0
         Case #PB_Shortcut_X
-          If all : SetClipboardText(*Text\s) : *Text\s = "" : caret = 0 : Neon_TextAllID = 0 : all = #False : shown = #True : EndIf
+          If all And Not ObscureText : SetClipboardText(*Text\s) : *Text\s = "" : caret = 0 : Neon_TextAllID = 0 : all = #False : shown = #True : EndIf
           Neon_KeyCode = 0
         Case #PB_Shortcut_V
           paste = Neon_ClipboardLine()
@@ -2154,10 +2315,16 @@ Procedure.b NeonF_TextField(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = ""
   If focused : Neon_CaretDrawn = #True : EndIf
   If *CaretPos : *CaretPos\i = caret : EndIf
 
+  If ObscureText
+    If *Text\s <> "" : dispText = LSet("", Len(*Text\s), maskCh) : Else : dispText = "" : EndIf
+  Else
+    dispText = *Text\s
+  EndIf
+
   Protected cw.f = 0.0, textW.f = 0.0
   If *f
-    cw = GetGLTextWidth(*f, Left(*Text\s, caret))
-    textW = GetGLTextWidth(*f, *Text\s)
+    cw = GetGLTextWidth(*f, Left(dispText, caret))
+    textW = GetGLTextWidth(*f, dispText)
   EndIf
   Protected room.f = nfMax(W - padX * 2.0 - Neon_S(2.0), 1.0)
   If Not focused Or textW <= room
@@ -2237,7 +2404,7 @@ Procedure.b NeonF_TextField(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = ""
   If *Text\s = "" And Placeholder <> ""
     Neon_Text(*f, X + padX, ty, Placeholder, *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB, 0.65 * alpha)
   Else
-    Neon_Text(*f, X + padX - scroll, ty, *Text\s, *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB, alpha)
+    Neon_Text(*f, X + padX - scroll, ty, dispText, *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB, alpha)
   EndIf
   If focused And Neon_CaretOn()
     NeonF_RoundRect(X + padX + cw - scroll, ty, Neon_S(1.8), lh, Neon_S(0.9),

@@ -756,6 +756,158 @@ Next
 AssertTrue(Bool(Abs(sp60 - sp240) < 0.5 And sp240 > 85.0),
            "NeonF_Spring sub-stepped physics matches at 60Hz (" + StrF(sp60, 2) + ") and 240Hz (" + StrF(sp240, 2) + ")")
 
+; ============================================================================
+; 7. WAVE 4: TRANSPARENT SCROLLVIEW, FLAT/CENTERED APPBAR, DANGER+ICON BUTTON,
+;    PASSWORD OBSCURETEXT, SWITCHTILE, HUD MIRROR & 11 EXTRA ICONS
+; ============================================================================
+NeonF_Reset()
+NeonF_ThemeDark()
+
+; 7a. Transparent NeonF_ScrollViewBegin (DrawSurface = #False) leaves background untouched
+Define *rtW4 = GL_CreateRenderTarget(256, 256, #False)
+AssertTrue(Bool(*rtW4 <> 0), "Create FBO for Wave 4 pixel proofs")
+If *rtW4
+  Define *pxW4 = AllocateMemory(256 * 256 * 4)
+  GL_BeginRenderTarget(*rtW4)
+  Util_BaseWidth = 256 : Util_BaseHeight = 256
+  GL_ViewportX = 0 : GL_ViewportY = 0 : GL_ViewportW = 256 : GL_ViewportH = 256
+  glDisable_(#GL_SCISSOR_TEST)
+  glClearColor_(0.0, 0.8, 0.2, 1.0)
+  glClear_(#GL_COLOR_BUFFER_BIT)
+  Define svTransY.f = 0.0
+  Neon_ChromeBeginFrame(0, 0, #False, 0, 0, 0, 0.016)
+  NeonF_ScrollViewBegin(301, 20, 20, 200, 180, 400, @svTransY, 0, #False, #False)
+  NeonF_RoundRect(40, 40, 40, 40, 4, 1.0, 0.1, 0.1, 1.0) ; drawn inside viewport
+  NeonF_RoundRect(40, 220, 40, 40, 4, 1.0, 1.0, 0.0, 1.0) ; below viewport -> clipped out!
+  NeonF_ScrollViewEnd()
+  Neon_ChromeEndFrame()
+  glReadPixels_(0, 0, 256, 256, #GL_RGBA, #GL_UNSIGNED_BYTE, *pxW4)
+  ; Empty spot inside scroll view (150, 100) must still be green background (no filled card!)
+  Define bgG.i = ReadPx(*pxW4, 256, 256, 150, 100, 1)
+  Define bgR.i = ReadPx(*pxW4, 256, 256, 150, 100, 0)
+  AssertTrue(Bool(bgG > 190 And bgR < 15), "Transparent ScrollView draws no card surface (G=" + Str(bgG) + ", R=" + Str(bgR) + ")")
+  ; Child inside viewport (60, 60) is red
+  AssertTrue(Bool(ReadPx(*pxW4, 256, 256, 60, 60, 0) > 220), "Transparent ScrollView renders child inside bounds")
+  ; Child outside viewport (60, 230) is clipped back to green background
+  AssertTrue(Bool(ReadPx(*pxW4, 256, 256, 60, 230, 0) < 15 And ReadPx(*pxW4, 256, 256, 60, 230, 1) > 190),
+             "Transparent ScrollView clips child outside bounds")
+
+  ; 7b. Flat centered AppBar draws flush corners (no shadow below, sharp top-left pixel filled)
+  glClearColor_(0.0, 0.0, 0.0, 1.0)
+  glClear_(#GL_COLOR_BUFFER_BIT)
+  Define flatLead.i = 0
+  Neon_ChromeBeginFrame(0, 0, #False, 0, 0, 0, 0.016)
+  NeonF_AppBar(0, 0, 256, 48, "Centered", #NEONF_ICON_MENU, @flatLead, "", #NEONF_ICON_POWER, 0, 0, #True, #True)
+  Neon_ChromeEndFrame()
+  glReadPixels_(0, 0, 256, 256, #GL_RGBA, #GL_UNSIGNED_BYTE, *pxW4)
+  ; Sharp top-left corner (0, 0) must be SurfaceLow (non-black) rather than rounded transparent corner
+  AssertTrue(Bool(ReadPx(*pxW4, 256, 256, 1, 1, 0) + ReadPx(*pxW4, 256, 256, 1, 1, 1) + ReadPx(*pxW4, 256, 256, 1, 1, 2) > 20),
+             "Flat NeonF_AppBar fills sharp corner flush to edge")
+
+  ; 7c. Danger Button + leading Icon renders error-red fill and triggers click
+  glClearColor_(0.0, 0.0, 0.0, 1.0)
+  glClear_(#GL_COLOR_BUFFER_BIT)
+  MouseUpFrame()
+  Neon_ChromeBeginFrame(90, 80, #True, 0, 0, 0, 0.016)
+  Define dangerClk.b = NeonF_Button(20, 60, 160, 40, "STOP", #NEONF_BTN_DANGER, #True, -1, #NEONF_ICON_POWER)
+  Neon_ChromeEndFrame()
+  glReadPixels_(0, 0, 256, 256, #GL_RGBA, #GL_UNSIGNED_BYTE, *pxW4)
+  Define dngR.i = ReadPx(*pxW4, 256, 256, 36, 80, 0)
+  Define dngB.i = ReadPx(*pxW4, 256, 256, 36, 80, 2)
+  AssertTrue(Bool(dangerClk And dngR > 180 And dngR > dngB + 30), "NeonF_Button #NEONF_BTN_DANGER + icon fills error red and clicks")
+
+  ; 7d. NeonF_MirrorBegin / End horizontally mirrors asymmetric red-left / blue-right panel
+  glClearColor_(0.0, 0.0, 0.0, 1.0)
+  glClear_(#GL_COLOR_BUFFER_BIT)
+  NeonF_MirrorBegin(20, 20, 200, 100, #True, #False)
+  NeonF_RoundRect(20, 20, 100, 100, 0, 1.0, 0.0, 0.0, 1.0)  ; left half = red
+  NeonF_RoundRect(120, 20, 100, 100, 0, 0.0, 0.0, 1.0, 1.0) ; right half = blue
+  NeonF_MirrorEnd()
+  glReadPixels_(0, 0, 256, 256, #GL_RGBA, #GL_UNSIGNED_BYTE, *pxW4)
+  ; After horizontal mirror: left side (60, 70) must be BLUE, right side (180, 70) must be RED!
+  AssertTrue(Bool(ReadPx(*pxW4, 256, 256, 60, 70, 2) > 220 And ReadPx(*pxW4, 256, 256, 60, 70, 0) < 20),
+             "NeonF_MirrorBegin/End mirrors right blue to left")
+  AssertTrue(Bool(ReadPx(*pxW4, 256, 256, 180, 70, 0) > 220 And ReadPx(*pxW4, 256, 256, 180, 70, 2) < 20),
+             "NeonF_MirrorBegin/End mirrors left red to right")
+
+  ; 7e. NeonF_TextMirrored flips glyph horizontally (asymmetric "L": stem moves from left half to right half)
+  glClearColor_(0.0, 0.0, 0.0, 1.0)
+  glClear_(#GL_COLOR_BUFFER_BIT)
+  Define *mFont.GLFont = NeonF_FontOf(#NEONF_TYPE_DISPLAY)
+  NeonF_TextMirrored(*mFont, 40, 40, "L", 1.0, 1.0, 1.0, 1.0, #True, #False)
+  glReadPixels_(0, 0, 256, 256, #GL_RGBA, #GL_UNSIGNED_BYTE, *pxW4)
+  Define lW.i = Int(GetGLTextWidth(*mFont, "L"))
+  Define lH.i = Int(*mFont\LineHeight)
+  Define leftInk.i = 0, rightInk.i = 0, mx.i, my.i
+  For my = 40 To 40 + lH / 2
+    For mx = 40 To 40 + lW / 2 - 1
+      If ReadPx(*pxW4, 256, 256, mx, my, 0) > 80 : leftInk + 1 : EndIf
+    Next
+    For mx = 40 + lW / 2 To 40 + lW
+      If ReadPx(*pxW4, 256, 256, mx, my, 0) > 80 : rightInk + 1 : EndIf
+    Next
+  Next
+  AssertTrue(Bool(rightInk > leftInk And rightInk > 5),
+             "NeonF_TextMirrored flips 'L' vertical stem to right half (L=" + Str(leftInk) + ", R=" + Str(rightInk) + ")")
+
+  ; 7f. All 11 new built-in icons (32..42) render visible SDF pixels
+  Define iconI.i, allIconsOk.b = #True
+  For iconI = #NEONF_ICON_COPY To #NEONF_ICON_EXPAND
+    glClearColor_(0.0, 0.0, 0.0, 1.0)
+    glClear_(#GL_COLOR_BUFFER_BIT)
+    NeonF_Icon(iconI, 64, 64, 48, 1.0, 1.0, 1.0, 1.0)
+    glReadPixels_(0, 0, 256, 256, #GL_RGBA, #GL_UNSIGNED_BYTE, *pxW4)
+    Define litPx.i = 0
+    For my = 36 To 92
+      For mx = 36 To 92
+        If ReadPx(*pxW4, 256, 256, mx, my, 0) > 100 : litPx + 1 : EndIf
+      Next
+    Next
+    If litPx < 10 : allIconsOk = #False : EndIf
+  Next
+  AssertTrue(allIconsOk, "All 11 new SDF icons (#NEONF_ICON_COPY..#NEONF_ICON_EXPAND) render pixels")
+
+  GL_EndRenderTarget(*rtW4)
+  GL_FreeRenderTarget(*rtW4)
+  FreeMemory(*pxW4)
+EndIf
+Util_BaseWidth = 1280 : Util_BaseHeight = 720
+GL_ViewportX = 0 : GL_ViewportY = 0 : GL_ViewportW = 1280 : GL_ViewportH = 720
+
+; 7g. Password ObscureText edits real text and blocks Ctrl+C clipboard leakage
+Define pwTxt.String : pwTxt\s = "ab"
+Define pwCar.i = 2
+SetClipboardText("SAFE_CLIP")
+MouseUpFrame()
+Neon_ChromeBeginFrame(150, 120, #True, 0, 0, 0, 0.016)
+NeonF_TextField(310, 100, 100, 220, 40, @pwTxt, "Password", "", #NEONF_FIELD_OUTLINED, @pwCar, #True, #True)
+Neon_ChromeEndFrame()
+MouseUpFrame()
+; Type 'z' -> real string becomes "abz"
+Neon_ChromeBeginFrame(150, 120, #False, 0, 0, 'z', 0.016)
+NeonF_TextField(310, 100, 100, 220, 40, @pwTxt, "Password", "", #NEONF_FIELD_OUTLINED, @pwCar, #True, #True)
+Neon_ChromeEndFrame()
+AssertTrue(Bool(pwTxt\s = "abz" And pwCar = 3), "ObscureText NeonF_TextField edits real string ('" + pwTxt\s + "')")
+; Ctrl+C must NOT overwrite clipboard when ObscureText = #True
+Neon_ChromeBeginFrame(150, 120, #False, 0, #PB_Shortcut_C, 0, 0.016)
+Neon_KeyCtrl = #True
+NeonF_TextField(310, 100, 100, 220, 40, @pwTxt, "Password", "", #NEONF_FIELD_OUTLINED, @pwCar, #True, #True)
+Neon_ChromeEndFrame()
+AssertTrue(Bool(GetClipboardText() = "SAFE_CLIP"), "ObscureText blocks Ctrl+C clipboard copy")
+
+; 7h. NeonF_SwitchTile toggles on left-title click AND right-switch click
+Define swtVal.i = 0
+MouseUpFrame()
+Neon_ChromeBeginFrame(130, 125, #True, 0, 0, 0, 0.016)
+Define swt1.b = NeonF_SwitchTile(311, 100, 100, 320, 50, "HUD Mirror", @swtVal, "Flip horizontally", #NEONF_ICON_GLOBE)
+Neon_ChromeEndFrame()
+AssertTrue(Bool(swt1 And swtVal = 1), "NeonF_SwitchTile toggles on left title click")
+MouseUpFrame()
+Neon_ChromeBeginFrame(390, 125, #True, 0, 0, 0, 0.016)
+Define swt2.b = NeonF_SwitchTile(311, 100, 100, 320, 50, "HUD Mirror", @swtVal, "Flip horizontally", #NEONF_ICON_GLOBE)
+Neon_ChromeEndFrame()
+AssertTrue(Bool(swt2 And swtVal = 0), "NeonF_SwitchTile toggles on right switch click")
+
 NeonF_Shutdown()
 
 If Fails = 0

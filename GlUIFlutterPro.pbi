@@ -16,8 +16,15 @@ Structure nfScrollViewFrame
   ID.i
   X.f : Y.f : W.f : H.f : ContentH.f : Radius.f
   ShowBar.b
+  DrawSurface.b
+  UsedRoundClip.b
   *ScrollYPtr.Float
   OffsetY.f
+EndStructure
+
+Structure nfMirrorFrame
+  X.f : Y.f : W.f : H.f
+  FlipX.b : FlipY.b
 EndStructure
 
 Structure nfComboState
@@ -47,6 +54,8 @@ EndStructure
 
 Global Dim nfSvStack.nfScrollViewFrame(7)
 Global nfSvDepth.i = 0
+Global Dim nfMirrorStack.nfMirrorFrame(3)
+Global nfMirrorDepth.i = 0
 
 Global nfTreeInside.b = #False, nfTreeID.i = 0
 Global nfTreeX.f, nfTreeY.f, nfTreeW.f, nfTreeH.f, nfTreeRowH.f
@@ -81,6 +90,7 @@ EndProcedure
 
 Procedure nfResetPro()
   nfSvDepth = 0
+  nfMirrorDepth = 0
   nfTreeInside = #False : *nfTreeTopPtr = 0 : ClearMap(nfTreeCount())
   nfDragSplitID = 0
   nfReoInside = #False : nfReoDragID = 0 : nfReoDragIdx = -1 : nfReoDropIdx = -1
@@ -225,11 +235,14 @@ EndProcedure
 ; ----------------------------------------------------------------------------
 ; GROUP 1: GENERAL SCROLLABLE VIEWPORT (SingleChildScrollView)
 ; ----------------------------------------------------------------------------
-Procedure NeonF_ScrollViewBegin(ID.i, X.f, Y.f, W.f, H.f, ContentH.f, *ScrollY.Float, Radius.f = -1.0, ShowBar.b = #True)
+Procedure NeonF_ScrollViewBegin(ID.i, X.f, Y.f, W.f, H.f, ContentH.f, *ScrollY.Float, Radius.f = -1.0, ShowBar.b = #True, DrawSurface.b = #True)
   If nfSvDepth >= 8 Or Not *ScrollY : ProcedureReturn : EndIf
   nfEnsureTheme()
   Protected *T.NeonFTheme = @NeonF_Theme
-  Protected rad.f = Radius : If rad < 0.0 : rad = Neon_S(*T\RadiusMedium) : EndIf
+  Protected rad.f = Radius
+  If rad < 0.0
+    If DrawSurface : rad = Neon_S(*T\RadiusMedium) : Else : rad = 0.0 : EndIf
+  EndIf
   Protected maxScr.f = nfMax(ContentH - H, 0.0)
   Protected key.s = "nfsvt:" + Str(ID)
   Protected target.f = *ScrollY\f
@@ -246,17 +259,27 @@ Procedure NeonF_ScrollViewBegin(ID.i, X.f, Y.f, W.f, H.f, ContentH.f, *ScrollY.F
   curY = nfClamp(curY, 0.0, maxScr)
   *ScrollY\f = curY
 
+  Protected clipW.f = W - Bool(ShowBar) * Neon_S(12.0)
+  Protected useRound.b = Bool(rad > 0.5)
   nfSvStack(nfSvDepth)\ID = ID
   nfSvStack(nfSvDepth)\X = X : nfSvStack(nfSvDepth)\Y = Y
   nfSvStack(nfSvDepth)\W = W : nfSvStack(nfSvDepth)\H = H
   nfSvStack(nfSvDepth)\ContentH = ContentH : nfSvStack(nfSvDepth)\Radius = rad
   nfSvStack(nfSvDepth)\ShowBar = ShowBar
+  nfSvStack(nfSvDepth)\DrawSurface = DrawSurface
+  nfSvStack(nfSvDepth)\UsedRoundClip = useRound
   nfSvStack(nfSvDepth)\ScrollYPtr = *ScrollY
   nfSvStack(nfSvDepth)\OffsetY = curY
   nfSvDepth + 1
 
-  NeonF_RoundRect(X, Y, W, H, rad, *T\SurfaceLowR, *T\SurfaceLowG, *T\SurfaceLowB, 1.0)
-  NeonF_ClipRoundBegin(X, Y, W - Bool(ShowBar) * Neon_S(12.0), H, rad)
+  If DrawSurface
+    NeonF_RoundRect(X, Y, W, H, rad, *T\SurfaceLowR, *T\SurfaceLowG, *T\SurfaceLowB, 1.0)
+  EndIf
+  If useRound
+    NeonF_ClipRoundBegin(X, Y, clipW, H, rad)
+  Else
+    Neon_ScissorSet(X, Y, clipW, H)
+  EndIf
 EndProcedure
 
 Procedure.f NeonF_ScrollOffsetY()
@@ -268,9 +291,15 @@ Procedure NeonF_ScrollViewEnd()
   If nfSvDepth <= 0 : ProcedureReturn : EndIf
   nfSvDepth - 1
   Protected *S.nfScrollViewFrame = @nfSvStack(nfSvDepth)
-  NeonF_ClipRoundEnd()
-  NeonF_RoundBorder(*S\X, *S\Y, *S\W, *S\H, *S\Radius, Neon_S(1.0),
-                    NeonF_Theme\OutlineVarR, NeonF_Theme\OutlineVarG, NeonF_Theme\OutlineVarB, 0.5)
+  If *S\UsedRoundClip
+    NeonF_ClipRoundEnd()
+  Else
+    Neon_ScissorClear()
+  EndIf
+  If *S\DrawSurface
+    NeonF_RoundBorder(*S\X, *S\Y, *S\W, *S\H, *S\Radius, Neon_S(1.0),
+                      NeonF_Theme\OutlineVarR, NeonF_Theme\OutlineVarG, NeonF_Theme\OutlineVarB, 0.5)
+  EndIf
   If *S\ShowBar
     Protected totalPx.i = Int(*S\ContentH), visPx.i = Int(*S\H), topPx.i = Int(*S\OffsetY)
     If NeonF_ScrollBarV(*S\ID + 650000, *S\X + *S\W - Neon_S(11.0), *S\Y + Neon_S(6.0),
@@ -305,11 +334,226 @@ Procedure NeonF_FieldDecorate(X.f, Y.f, W.f, H.f, HelperText.s = "", ErrorText.s
   EndIf
 EndProcedure
 
-Procedure.b NeonF_ValidatedField(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s, Placeholder.s, ErrorText.s, HelperText.s = "", MaxLen.i = 0, Style.i = #NEONF_FIELD_OUTLINED, *CaretPos.Integer = 0)
-  Protected sub.b = NeonF_TextField(ID, X, Y, W, H, *Text, Label, Placeholder, Style, *CaretPos)
+Procedure.b NeonF_ValidatedField(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s, Placeholder.s, ErrorText.s, HelperText.s = "", MaxLen.i = 0, Style.i = #NEONF_FIELD_OUTLINED, *CaretPos.Integer = 0, ObscureText.b = #False)
+  Protected sub.b = NeonF_TextField(ID, X, Y, W, H, *Text, Label, Placeholder, Style, *CaretPos, #True, ObscureText)
   Protected cLen.i = -1 : If *Text : cLen = Len(*Text\s) : EndIf
   NeonF_FieldDecorate(X, Y, W, H, HelperText, ErrorText, cLen, MaxLen)
   ProcedureReturn sub
+EndProcedure
+
+; ----------------------------------------------------------------------------
+; SWITCH LIST TILE (Flutter SwitchListTile: left title/subtitle + right switch)
+; ----------------------------------------------------------------------------
+Procedure.b NeonF_SwitchTile(ID.i, X.f, Y.f, W.f, H.f, Title.s, *State.Integer, Subtitle.s = "", Icon.i = #NEONF_ICON_NONE, Enabled.b = #True, DrawSurface.b = #False)
+  If Not *State : ProcedureReturn #False : EndIf
+  nfEnsureTheme()
+  Protected *T.NeonFTheme = @NeonF_Theme
+  Protected rad.f = Neon_S(*T\RadiusMedium)
+  Protected hotKey.i = Neon_HotKey(62, ID, 0)
+  Protected over.b = Bool(Enabled And nfCanHit(X, Y, W, H))
+  If Enabled And Not NeonF_OverlayBlocksMouse()
+    Neon_HotZone(X, Y, W, H, hotKey)
+  EndIf
+
+  Protected keyStr.s = "nfswt:" + Str(ID)
+  Protected hover.f = Neon_Animate(keyStr + "h", Bool(over), 18.0, 0.0)
+  Protected changed.b = #False
+  If over And Neon_MouseClicked
+    If *State\i : *State\i = 0 : Else : *State\i = 1 : EndIf
+    changed = #True
+    NeonF_RippleTrigger(keyStr, Neon_MX, Neon_MY, Sqr(W * W + H * H) * 0.65)
+  EndIf
+
+  If DrawSurface
+    NeonF_RoundRect(X, Y, W, H, rad, *T\SurfaceLowR, *T\SurfaceLowG, *T\SurfaceLowB, 1.0)
+    NeonF_RoundBorder(X, Y, W, H, rad, Neon_S(1.0), *T\OutlineVarR, *T\OutlineVarG, *T\OutlineVarB, 0.45)
+  EndIf
+  If Enabled And hover > 0.005
+    NeonF_RoundRect(X, Y, W, H, rad, *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB, hover * 0.07)
+  EndIf
+  NeonF_RippleDraw(keyStr, X, Y, W, H, rad, *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 0.16)
+
+  Protected alpha.f = 1.0 : If Not Enabled : alpha = 0.38 : EndIf
+  Protected trackW.f = Neon_S(52.0), trackH.f = Neon_S(32.0)
+  Protected swX.f = X + W - Neon_S(14.0) - trackW
+  Protected swY.f = Y + (H - trackH) * 0.5
+  Protected leftX.f = X + Neon_S(14.0)
+
+  If Icon <> #NEONF_ICON_NONE
+    Protected icoS.f = Neon_S(20.0)
+    NeonF_Icon(Icon, leftX + icoS * 0.5, Y + H * 0.5, icoS, *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB, alpha)
+    leftX + icoS + Neon_S(12.0)
+  EndIf
+
+  Protected availW.f = nfMax(swX - leftX - Neon_S(12.0), Neon_S(24.0))
+  Protected *f.GLFont = *Neon_FontUI
+  Protected *fs.GLFont = *Neon_FontSmall : If Not *fs : *fs = *f : EndIf
+  Protected lh.f = Neon_S(16.0) : If *f : lh = *f\LineHeight : EndIf
+  Protected slh.f = Neon_S(13.0) : If *fs : slh = *fs\LineHeight : EndIf
+
+  If Subtitle <> "" And H >= lh + slh + Neon_S(8.0)
+    Protected ty.f = Y + (H - (lh + slh + Neon_S(2.0))) * 0.5
+    Neon_Text(*f, leftX, ty, Neon_FitText(*f, Title, availW), *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB, alpha)
+    Neon_Text(*fs, leftX, ty + lh + Neon_S(2.0), Neon_FitText(*fs, Subtitle, availW), *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB, alpha)
+  Else
+    Neon_Text(*f, leftX, Y + (H - lh) * 0.5, Neon_FitText(*f, Title, availW), *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB, alpha)
+  EndIf
+
+  ; Right-aligned Material 3 switch visual (driven by the tile's state)
+  Protected isOn.f = Bool(*State\i <> 0)
+  Protected anim.f = Neon_Animate(keyStr + "a", isOn, 20.0, isOn)
+  Protected trR.f = nfLerp(*T\SurfaceHighestR, *T\PrimaryR, anim)
+  Protected trG.f = nfLerp(*T\SurfaceHighestG, *T\PrimaryG, anim)
+  Protected trB.f = nfLerp(*T\SurfaceHighestB, *T\PrimaryB, anim)
+  Protected trA.f = 1.0 : If Not Enabled : trA = 0.32 : EndIf
+  NeonF_RoundRect(swX, swY, trackW, trackH, trackH * 0.5, trR, trG, trB, trA)
+  If anim < 0.99
+    NeonF_RoundBorder(swX, swY, trackW, trackH, trackH * 0.5, Neon_S(1.8),
+                      *T\OutlineR, *T\OutlineG, *T\OutlineB, (1.0 - anim) * trA)
+  EndIf
+  Protected offCX.f = swX + trackH * 0.5
+  Protected onCX.f  = swX + trackW - trackH * 0.5
+  Protected thumbCX.f = nfLerp(offCX, onCX, anim)
+  Protected thumbCY.f = swY + trackH * 0.5
+  Protected thumbR.f  = Neon_S(nfLerp(8.0, 12.0, anim))
+  If over And Neon_MouseDown : thumbR = Neon_S(13.5) : EndIf
+  Protected thR.f = nfLerp(*T\OutlineR, *T\OnPrimaryR, anim)
+  Protected thG.f = nfLerp(*T\OutlineG, *T\OnPrimaryG, anim)
+  Protected thB.f = nfLerp(*T\OutlineB, *T\OnPrimaryB, anim)
+  NeonF_Circle(thumbCX, thumbCY, thumbR, thR, thG, thB, trA)
+  If anim > 0.35
+    NeonF_Icon(#NEONF_ICON_CHECK, thumbCX, thumbCY, thumbR * 1.15,
+               *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, nfClamp((anim - 0.35) / 0.65, 0.0, 1.0) * trA)
+  EndIf
+  ProcedureReturn changed
+EndProcedure
+
+; ----------------------------------------------------------------------------
+; HUD MIRRORING (Canvas/Region Mirror & Standalone Mirrored Text)
+; ----------------------------------------------------------------------------
+Procedure NeonF_MirrorRect(X.f, Y.f, W.f, H.f, FlipX.b = #True, FlipY.b = #False)
+  nfDrawMirrorQuad(X, Y, W, H, FlipX, FlipY)
+EndProcedure
+
+Procedure NeonF_MirrorBegin(X.f = 0.0, Y.f = 0.0, W.f = 0.0, H.f = 0.0, FlipX.b = #True, FlipY.b = #False)
+  If nfMirrorDepth >= 4 : ProcedureReturn : EndIf
+  If W <= 0.0 : X = 0.0 : W = Util_BaseWidth : EndIf
+  If H <= 0.0 : Y = 0.0 : H = Util_BaseHeight : EndIf
+  nfMirrorStack(nfMirrorDepth)\X = X : nfMirrorStack(nfMirrorDepth)\Y = Y
+  nfMirrorStack(nfMirrorDepth)\W = W : nfMirrorStack(nfMirrorDepth)\H = H
+  nfMirrorStack(nfMirrorDepth)\FlipX = FlipX : nfMirrorStack(nfMirrorDepth)\FlipY = FlipY
+  nfMirrorDepth + 1
+  Neon_ScissorSet(X, Y, W, H)
+EndProcedure
+
+Procedure NeonF_MirrorEnd()
+  If nfMirrorDepth <= 0 : ProcedureReturn : EndIf
+  nfMirrorDepth - 1
+  Protected *M.nfMirrorFrame = @nfMirrorStack(nfMirrorDepth)
+  Neon_ScissorClear()
+  nfDrawMirrorQuad(*M\X, *M\Y, *M\W, *M\H, *M\FlipX, *M\FlipY)
+EndProcedure
+
+Procedure NeonF_TextMirrored(*Font.GLFont, X.f, Y.f, Text.s, R.f = 1.0, G.f = 1.0, B.f = 1.0, A.f = 1.0, FlipX.b = #True, FlipY.b = #False)
+  If Not *Font Or Text = "" Or A <= 0.0 : ProcedureReturn : EndIf
+  If Not FlipX And Not FlipY
+    Neon_Text(*Font, X, Y, Text, R, G, B, A)
+    ProcedureReturn
+  EndIf
+  Protected TW.f = Util_BaseWidth, TH.f = Util_BaseHeight
+  If TW <= 0.0 Or TH <= 0.0 : ProcedureReturn : EndIf
+  Protected totalW.f = GetGLTextWidth(*Font, Text)
+  Protected lineH.f = *Font\LineHeight
+
+  If GLF_QuadBuf = 0
+    GLF_QuadBuf = AllocateMemory(256 * 6 * 4 * 4)
+    If GLF_QuadBuf = 0 : ProcedureReturn : EndIf
+  EndIf
+  Protected *Buffer = GLF_QuadBuf
+  Protected *Ptr.Float = *Buffer
+  Protected quads.i = 0, curPage.i = -1
+
+  glEnable_(#GL_BLEND)
+  glBlendFunc_(#GL_SRC_ALPHA, #GL_ONE_MINUS_SRC_ALPHA)
+  glUseProgram(Util_TextShader)
+  glUniform4f(Util_TextLoc_Color, R, G, B, A)
+  glActiveTexture(#GL_TEXTURE0)
+  glUniform1i(Util_TextLoc_Tex, 0)
+  glBindVertexArray(Util_TextVAO)
+  glBindBuffer(#GL_ARRAY_BUFFER, Util_TextVBO)
+
+  Protected relX.f = 0.0
+  Protected *p.Character = @Text
+  Protected cp.i, lo.i, *g.GLGlyph
+  Protected gw.f, gh.f, rx.f, ry.f, nx1.f, ny1.f, nx2.f, ny2.f, u1.f, v1.f, u2.f, v2.f, tmp.f
+
+  While *p\c
+    cp = *p\c
+    *p + SizeOf(Character)
+    If cp >= $D800 And cp <= $DBFF And *p\c >= $DC00 And *p\c <= $DFFF
+      lo = *p\c : *p + SizeOf(Character)
+      cp = $10000 + ((cp - $D800) << 10) + (lo - $DC00)
+    EndIf
+    If cp < 32 Or cp = $7F
+      If Not *Font\ShowControls : Continue : EndIf
+    EndIf
+    *g = GLF_Glyph(*Font, cp)
+    If *g = 0 : Continue : EndIf
+    If *g\State = #GLF_BLANK
+      relX + *g\Advance : Continue
+    EndIf
+
+    If *g\Page <> curPage And quads > 0
+      GLF_Clock + 1 : *Font\Pages[curPage]\LastUse = GLF_Clock
+      glBindTexture_(#GL_TEXTURE_2D, *Font\Pages[curPage]\TextureID)
+      glBufferSubData(#GL_ARRAY_BUFFER, 0, quads * 6 * 4 * 4, *Buffer)
+      glDrawArrays_(#GL_TRIANGLES, 0, quads * 6)
+      GL_StatDrawCalls + 1 : GL_StatTextDraws + 1 : GL_StatBufferUploads + 1 : GL_StatGlyphs + quads
+      quads = 0 : *Ptr = *Buffer
+    EndIf
+    curPage = *g\Page
+
+    gw = *g\Width : gh = *g\Height
+    If FlipX : rx = X + totalW - (relX + gw) : Else : rx = X + relX : EndIf
+    If FlipY : ry = Y + lineH - gh : Else : ry = Y : EndIf
+    If *Font\SnapToPixel
+      rx = Round(rx, #PB_Round_Nearest) : ry = Round(ry, #PB_Round_Nearest)
+    EndIf
+
+    nx1 = (rx / TW) * 2.0 - 1.0 : ny1 = 1.0 - (ry / TH) * 2.0
+    nx2 = ((rx + gw) / TW) * 2.0 - 1.0 : ny2 = 1.0 - ((ry + gh) / TH) * 2.0
+    u1 = *g\u1 : v1 = *g\v1 : u2 = *g\u2 : v2 = *g\v2
+    If FlipX : tmp = u1 : u1 = u2 : u2 = tmp : EndIf
+    If FlipY : tmp = v1 : v1 = v2 : v2 = tmp : EndIf
+
+    *Ptr\f = nx1 : *Ptr+4 : *Ptr\f = ny1 : *Ptr+4 : *Ptr\f = u1 : *Ptr+4 : *Ptr\f = v1 : *Ptr+4
+    *Ptr\f = nx1 : *Ptr+4 : *Ptr\f = ny2 : *Ptr+4 : *Ptr\f = u1 : *Ptr+4 : *Ptr\f = v2 : *Ptr+4
+    *Ptr\f = nx2 : *Ptr+4 : *Ptr\f = ny1 : *Ptr+4 : *Ptr\f = u2 : *Ptr+4 : *Ptr\f = v1 : *Ptr+4
+    *Ptr\f = nx1 : *Ptr+4 : *Ptr\f = ny2 : *Ptr+4 : *Ptr\f = u1 : *Ptr+4 : *Ptr\f = v2 : *Ptr+4
+    *Ptr\f = nx2 : *Ptr+4 : *Ptr\f = ny2 : *Ptr+4 : *Ptr\f = u2 : *Ptr+4 : *Ptr\f = v2 : *Ptr+4
+    *Ptr\f = nx2 : *Ptr+4 : *Ptr\f = ny1 : *Ptr+4 : *Ptr\f = u2 : *Ptr+4 : *Ptr\f = v1 : *Ptr+4
+    quads + 1
+    relX + *g\Advance
+
+    If quads >= 256
+      GLF_Clock + 1 : *Font\Pages[curPage]\LastUse = GLF_Clock
+      glBindTexture_(#GL_TEXTURE_2D, *Font\Pages[curPage]\TextureID)
+      glBufferSubData(#GL_ARRAY_BUFFER, 0, quads * 6 * 4 * 4, *Buffer)
+      glDrawArrays_(#GL_TRIANGLES, 0, quads * 6)
+      GL_StatDrawCalls + 1 : GL_StatTextDraws + 1 : GL_StatBufferUploads + 1 : GL_StatGlyphs + quads
+      quads = 0 : *Ptr = *Buffer
+    EndIf
+  Wend
+
+  If quads > 0
+    GLF_Clock + 1 : *Font\Pages[curPage]\LastUse = GLF_Clock
+    glBindTexture_(#GL_TEXTURE_2D, *Font\Pages[curPage]\TextureID)
+    glBufferSubData(#GL_ARRAY_BUFFER, 0, quads * 6 * 4 * 4, *Buffer)
+    glDrawArrays_(#GL_TRIANGLES, 0, quads * 6)
+    GL_StatDrawCalls + 1 : GL_StatTextDraws + 1 : GL_StatBufferUploads + 1 : GL_StatGlyphs + quads
+  EndIf
+  glBindVertexArray(0)
+  GL_StatTextCalls + 1
 EndProcedure
 
 ; ----------------------------------------------------------------------------

@@ -526,32 +526,36 @@ Found while working out the gallery's expected values; each is a fault, fixed wh
 kit without changing any existing drawing or UI code. Programs can use standard Neon UI, curved `NeonF_` UI, or
 mix both in the same window.
 
-- **SDF GPU primitives, clipping & frosted glass (GLSL 1.40):** analytically anti-aliased rounded rectangles (`NeonF_RoundRect`,
-  `NeonF_RoundRect4`), gradients (`NeonF_RoundRectGrad`), crisp inner borders (`NeonF_RoundBorder`), two-layer soft
-  elevation shadows (`NeonF_Shadow`), circles, rings, rounded-cap arcs (`NeonF_Circle`, `NeonF_Ring`, `NeonF_Arc`),
-  vector segments and 31 built-in icons (`NeonF_Segment`, `NeonF_Icon`), rounded-clipped ink ripples
+- **SDF GPU primitives, clipping, frosted glass & HUD mirror (GLSL 1.40):** analytically anti-aliased rounded rectangles
+  (`NeonF_RoundRect`, `NeonF_RoundRect4`), gradients (`NeonF_RoundRectGrad`), crisp inner borders (`NeonF_RoundBorder`),
+  two-layer soft elevation shadows (`NeonF_Shadow`), circles, rings, rounded-cap arcs (`NeonF_Circle`, `NeonF_Ring`,
+  `NeonF_Arc`), vector segments and 42 built-in icons (`NeonF_Segment`, `NeonF_Icon`), rounded-clipped ink ripples
   (`NeonF_RippleTrigger` / `NeonF_RippleDraw`), nested rounded clipping (`NeonF_ClipRoundBegin` / `End`),
-  GPU skeleton shimmers (`NeonF_Shimmer`) and live framebuffer frosted-glass cards (`NeonF_GlassCard`).
+  GPU skeleton shimmers (`NeonF_Shimmer`), live framebuffer frosted-glass cards (`NeonF_GlassCard`), and
+  horizontal/vertical HUD mirroring (`NeonF_MirrorBegin` / `End`, `NeonF_MirrorRect`, `NeonF_TextMirrored`).
 - **Tonal themes, typography & physics:** `NeonF_ThemeDark()` (default), `NeonF_ThemeLight()`, and
   `NeonF_ThemeFromSeed(R, G, B, Dark)` derive a full Material 3 colour scheme (`NeonFTheme`) from any seed colour;
   `NeonF_FontsInit` / `NeonF_Text` provide a 5-role Material 3 typography scale; `NeonF_Ease` and `NeonF_Spring`
   supply Flutter easing curves and sub-stepped harmonic spring motion.
 - **Full widget kit (`GlUIFlutter.pbi` auto-includes `GlUIFlutterNav.pbi`, `GlUIFlutterExtra.pbi` and `GlUIFlutterPro.pbi`):**
-  - *Surfaces & buttons:* `NeonF_Card`, `NeonF_GlassCard`, `NeonF_Divider`, `NeonF_Badge`, `NeonF_Shimmer`, `NeonF_Button`, `NeonF_FAB`, `NeonF_IconButton`
-  - *Selection & inputs:* `NeonF_Switch`, `NeonF_Checkbox`, `NeonF_Radio`, `NeonF_Slider`, `NeonF_RangeSlider`,
-    `NeonF_SpinBox`, `NeonF_RatingBar`, `NeonF_Chip`, `NeonF_Segmented`, `NeonF_LinearProgress`, `NeonF_CircularProgress`,
-    `NeonF_TextField`, `NeonF_ValidatedField`, `NeonF_FieldDecorate`, `NeonF_ComboBox`, `NeonF_TextArea`, `NeonF_Dropdown`
-  - *Navigation & overlays:* `NeonF_AppBar`, `NeonF_NavRail`, `NeonF_NavBar`, `NeonF_DrawerBegin` / `Section` /
-    `Item` / `End`, `NeonF_PopupOpen` / `Begin` / `Item` / `Separator` / `End`, `NeonF_SearchBar`, `NeonF_Stepper`,
-    `NeonF_TabBar`, `NeonF_SnackBarShow` / `Action`, `NeonF_Tooltip`, `NeonF_BottomSheetBegin` / `End`,
-    `NeonF_Banner`, `NeonF_DialogBegin` / `End`, `NeonF_KeyboardNav`, `NeonF_FocusHalo`
+  - *Surfaces & buttons:* `NeonF_Card`, `NeonF_GlassCard`, `NeonF_Divider`, `NeonF_Badge`, `NeonF_Shimmer`,
+    `NeonF_Button` (with leading icons & `#NEONF_BTN_DANGER`), `NeonF_FAB`, `NeonF_IconButton`
+  - *Selection & inputs:* `NeonF_Switch`, `NeonF_SwitchTile`, `NeonF_Checkbox`, `NeonF_Radio`, `NeonF_Slider`,
+    `NeonF_RangeSlider`, `NeonF_SpinBox`, `NeonF_RatingBar`, `NeonF_Chip`, `NeonF_Segmented`, `NeonF_LinearProgress`,
+    `NeonF_CircularProgress`, `NeonF_TextField` (with password `ObscureText` masking), `NeonF_ValidatedField`,
+    `NeonF_FieldDecorate`, `NeonF_ComboBox`, `NeonF_TextArea`, `NeonF_Dropdown`
+  - *Navigation & overlays:* `NeonF_AppBar` (floating or flat/centred), `NeonF_NavRail`, `NeonF_NavBar`,
+    `NeonF_DrawerBegin` / `Section` / `Item` / `End`, `NeonF_PopupOpen` / `Begin` / `Item` / `Separator` / `End`,
+    `NeonF_SearchBar`, `NeonF_Stepper`, `NeonF_TabBar`, `NeonF_SnackBarShow` / `Action`, `NeonF_Tooltip`,
+    `NeonF_BottomSheetBegin` / `End`, `NeonF_Banner`, `NeonF_DialogBegin` / `End`, `NeonF_KeyboardNav`, `NeonF_FocusHalo`
   - *Pickers, data & layout:* `NeonF_DatePicker`, `NeonF_TimePicker`, `NeonF_ColorPicker`, `NeonF_ExpansionBegin` /
     `End` / `Height`, `NeonF_TreeBegin` / `Node` / `End`, `NeonF_SplitView`, `NeonF_ReorderBegin` / `Item` / `End`,
     `NeonF_DismissibleRow`, `NeonF_TableBegin` / `Row` / `End`, `NeonF_ListBegin` / `Item` / `End`,
-    `NeonF_ScrollViewBegin` / `OffsetY` / `End`, `NeonF_ScrollBarV` / `H`, `NeonF_Avatar`, `NeonF_Carousel`, and
-    `NeonF_LayoutRow` / `Column` / `Wrap` / `FlexBegin` / `Expanded` / `Grid` / `GridNext` / `Next` / `Space` / `End`.
+    `NeonF_ScrollViewBegin` / `OffsetY` / `End` (opaque or transparent), `NeonF_ScrollBarV` / `H`, `NeonF_Avatar`,
+    `NeonF_Carousel`, and `NeonF_LayoutRow` / `Column` / `Wrap` / `FlexBegin` / `Expanded` / `Grid` / `GridNext` /
+    `Next` / `Space` / `End`.
   Call `NeonF_OverlayEnd()` before `Neon_ChromeEndFrame()`, and `NeonF_Shutdown()` before closing the OpenGL context.
-- **Gallery & check:** `examples/FlutterGallery.pb` showcases all 6 screens of widgets, pickers, overlays, icons,
-  frosted glass, pro widgets and coexistence with standard `GlUIChrome`. `python tools/flutter_ui_check.py` proves
-  the shader, FBO pixels, all widgets, overlays, layout math, typography, spring physics, pad navigation and
-  60 Hz vs 240 Hz animation equivalence in an invisible window.
+- **Gallery & check:** `examples/FlutterGallery.pb` showcases all 6 screens of widgets, pickers, overlays, 42 icons,
+  frosted glass, HUD mirroring, pro widgets and coexistence with standard `GlUIChrome`. `python tools/flutter_ui_check.py`
+  proves the shader, FBO pixels, all widgets, overlays, layout math, typography, spring physics, HUD mirroring, pad
+  navigation and 60 Hz vs 240 Hz animation equivalence in an invisible window.

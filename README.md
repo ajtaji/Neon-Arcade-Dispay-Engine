@@ -537,7 +537,7 @@ mix both in the same window.
   `NeonF_ThemeFromSeed(R, G, B, Dark)` derive a full Material 3 colour scheme (`NeonFTheme`) from any seed colour;
   `NeonF_FontsInit` / `NeonF_Text` provide a 5-role Material 3 typography scale; `NeonF_Ease` and `NeonF_Spring`
   supply Flutter easing curves and sub-stepped harmonic spring motion.
-- **Full widget kit (`GlUIFlutter.pbi` auto-includes `GlUIFlutterEdit.pbi`, `GlUIFlutterNav.pbi`, `GlUIFlutterExtra.pbi`, `GlUIFlutterPro.pbi`, `GlUIFlutterHost.pbi` and `GlUIFlutterView.pbi`):**
+- **Full widget kit (`GlUIFlutter.pbi` auto-includes `GlUIFlutterEdit.pbi`, `GlUIFlutterNav.pbi`, `GlUIFlutterExtra.pbi`, `GlUIFlutterPro.pbi`, `GlUIFlutterHost.pbi`, `GlUIFlutterView.pbi` and `GlUIFlutterAccess.pbi`):**
   - *Surfaces & buttons:* `NeonF_Card`, `NeonF_GlassCard`, `NeonF_Divider`, `NeonF_Badge`, `NeonF_Shimmer`,
     `NeonF_Button` (with leading icons & `#NEONF_BTN_DANGER`), `NeonF_FAB`, `NeonF_IconButton`
   - *Selection & inputs:* `NeonF_Switch`, `NeonF_SwitchTile`, `NeonF_Checkbox`, `NeonF_Radio`, `NeonF_Slider`,
@@ -561,7 +561,10 @@ mix both in the same window.
   Linux, and makes the kit's fonts for it (lines of 19 and 17 pixels, whole-pixel advances).
 - **Input, pages, data:** `NeonF_HostEvent` / `NeonF_HostFrame` (right button, touch, dropped files, no lost keys), pointer
   shapes, dragging, lists of a million rows, rows that size themselves, page transitions, selectable mixed-style text, charts.
-- **Gallery & check:** `examples/FlutterGallery.pb` showcases all 8 screens of widgets, pickers, overlays, 42 icons,
+- **Screen readers & languages:** on Windows every widget describes itself to Narrator, NVDA and other UI Automation
+  programs and can be worked by them; Arabic and Hebrew are drawn and edited from right to left, `Neon_RightToLeft` turns
+  the whole window round (`GlBidi.pbi`, included by `GlUIChrome.pbi`); Chinese, Japanese and Korean input methods.
+- **Gallery & check:** `examples/FlutterGallery.pb` showcases all 9 screens of widgets, pickers, overlays, 42 icons,
   frosted glass, HUD mirroring, pro widgets and coexistence with standard `GlUIChrome`. `python tools/flutter_ui_check.py`
   proves the shader, FBO pixels, all widgets, overlays, layout math, typography, spring physics, HUD mirroring, pad
   navigation and 60 Hz vs 240 Hz animation equivalence in an invisible window.

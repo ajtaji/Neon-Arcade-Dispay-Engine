@@ -25,6 +25,10 @@ One character of a font's cache: where it is on its page (`u1`, `v1`, `u2`, `v2`
 
 Internal: `GLFontRegEntry`
 
+### GL_HanFace
+
+The family name of the face that draws Han characters a font lacks, on Windows. `""` (at the start) takes the one of the system's language. Set it before the first text is drawn.
+
 ## Making fonts
 
 ### CreateGLFont

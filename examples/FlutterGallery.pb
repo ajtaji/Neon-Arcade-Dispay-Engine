@@ -23,6 +23,8 @@
 ;   Screen 6 (Charts)          Area and line, bars, donut, a list of a million rows
 ;   Screen 7 (Text & Drag)     Text of several styles, dragging, dropping files, right
 ;                              click, a row that sizes itself
+;   Screen 8 (World)           Arabic, Hebrew, Japanese, Chinese and Korean, the window
+;                              turned round, what a screen reader is told
 ;
 ; Build (Windows, from this folder):
 ;   pbcompiler FlutterGallery.pb /EXE FlutterGallery.exe /THREAD /DPIAWARE
@@ -65,7 +67,7 @@ Global SpinCount.f = 42.0
 Global SegMode.i = 1
 Global ChipA.b = #True, ChipB.b = #False, ChipC.b = #True, ChipCAlive.b = #True
 Global IconToggled.b = #True
-Global StatusMsg.s = "Explore all 8 screens from the left NavigationRail or open the Drawer (top-left)."
+Global StatusMsg.s = "Explore all 9 screens from the left NavigationRail or open the Drawer (top-left)."
 
 ; Screen 1 states
 Global SearchQ.String, SearchCaret.i = 0
@@ -107,6 +109,26 @@ Global AppBarFlat.i = 0
 Global HudMirror.i = 0
 Global SwTileWifi.i = 1
 Global SpringPop.b = #False
+
+; Screen 8 states (Languages). The words are spelled by their numbers: this file is read the same whatever it is saved as.
+Procedure.s Uni(Codes.s)
+  Protected i.i, s.s
+  For i = 1 To CountString(Codes, " ") + 1 : s + Chr(Val("$" + StringField(Codes, i, " "))) : Next
+  ProcedureReturn s
+EndProcedure
+Global RightToLeft.i = 0, WorldSwitch.i = 1, WorldLevel.f = 30.0, WorldTop.i = 0, WorldSel.i = 0, WorldReader.i = 1
+Global ArField.String, HeField.String, JaField.String, WorldArea.String
+Global ArCaret.i = 0, HeCaret.i = 0, JaCaret.i = 0
+Global WordHello.s   = Uni("645 631 62D 628 627 20 628 627 644 639 627 644 645")      ; Arabic: hello, world
+Global WordSave.s    = Uni("62D 641 638")                        ; save
+Global WordCancel.s  = Uni("625 644 63A 627 621")            ; cancel
+Global WordAlerts.s  = Uni("627 644 625 634 639 627 631 627 62A")        ; notifications
+Global WordVolume.s  = Uni("645 633 62A 648 649 20 627 644 635 648 62A")          ; loudness
+Global WordShalom.s  = Uni("5E9 5DC 5D5 5DD 20 5E2 5D5 5DC 5DD")            ; Hebrew: hello, world
+ArField\s = WordHello + " 2026"
+HeField\s = WordShalom + " (Neon Arcade)"
+JaField\s = Uni("3053 3093 306B 3061 306F 4E16 754C")      ; Japanese: hello, world
+WorldArea\s = Uni("647 630 627 20 627 644 646 635 20 64A 643 62A 628 20 645 639") + " Neon Arcade 3.3 " + Uni("645 646 20 627 644 64A 645 64A 646 20 625 644 649 20 627 644 64A 633 627 631") + "." + #LF$ + WordShalom + " 123" + #LF$ + "English, too."
 
 ; Screen 6 states (Charts)
 Global Dim ChVisits.f(11), Dim ChSales.f(11), Dim ChLast.f(5), Dim ChThis.f(5), Dim ChShare.f(4)
@@ -608,6 +630,38 @@ Procedure DrawTextScreen(ox.f, oy.f)
   If NeonF_RightClick(ox + U(602), oy + U(352), U(530), U(216)) : NeonF_PopupOpen(901, Neon_MX, Neon_MY, U(230)) : EndIf
 EndProcedure
 
+Procedure DrawWorldScreen(ox.f, oy.f)
+  Protected *T.NeonFTheme = @NeonF_Theme, i.i
+  NeonF_Card(ox, oy, U(566), U(366), "Every direction", #NEONF_CARD_ELEVATED, 2.0, U(SliderRad))
+  NeonF_Switch(841, ox + U(20), oy + U(56), @RightToLeft, "Turn the window round, right to left")
+  NeonF_TextField(842, ox + U(20), oy + U(112), U(526), U(48), @ArField, "Arabic", "", #NEONF_FIELD_OUTLINED, @ArCaret)
+  NeonF_TextField(843, ox + U(20), oy + U(178), U(526), U(48), @HeField, "Hebrew", "", #NEONF_FIELD_OUTLINED, @HeCaret)
+  NeonF_TextArea(844, ox + U(20), oy + U(248), U(526), U(100), @WorldArea, "Several lines")
+
+  NeonF_Card(ox + U(584), oy, U(566), U(366), WordHello, #NEONF_CARD_ELEVATED, 2.0, U(SliderRad))
+  NeonF_Switch(845, ox + U(604), oy + U(60), @WorldSwitch, WordAlerts)
+  NeonF_Slider(846, ox + U(604), oy + U(108), U(526), U(46), @WorldLevel, 0.0, 100.0, WordVolume)
+  NeonF_ListBegin(847, ox + U(604), oy + U(166), U(526), U(124), U(36), @WorldTop)
+  For i = 0 To 5
+    If NeonF_ListItem(StringField(WordHello + "|" + WordShalom + "|" + JaField\s + "|" + Uni("4F60 597D FF0C 4E16 754C") + "|" + Uni("C548 B155 D558 C138 C694 20 C138 ACC4") + "|" + Uni("45 6E 67 6C 69 73 68"), i + 1, "|"), "", Bool(WorldSel = i)) : WorldSel = i : EndIf
+  Next
+  NeonF_ListEnd()
+  If NeonF_Button(ox + U(604), oy + U(308), U(150), U(40), WordSave, #NEONF_BTN_FILLED, #True, -1.0, #NEONF_ICON_SAVE) : NeonF_SnackBarShow(WordSave, "", 2.0) : EndIf
+  If NeonF_Button(ox + U(768), oy + U(308), U(150), U(40), WordCancel, #NEONF_BTN_OUTLINED) : StatusMsg = WordCancel : EndIf
+
+  NeonF_Card(ox, oy + U(382), U(566), U(204), "Chinese, Japanese and Korean", #NEONF_CARD_ELEVATED, 2.0, U(SliderRad))
+  NeonF_TextField(848, ox + U(20), oy + U(446), U(526), U(48), @JaField, "Type with your system's input method", "", #NEONF_FIELD_OUTLINED, @JaCaret)
+  Neon_Text(*Neon_FontSmall, ox + U(20), oy + U(512), "What is being put together stands underlined in the field, and the", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
+  Neon_Text(*Neon_FontSmall, ox + U(20), oy + U(532), "candidates open under the caret.", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
+
+  NeonF_Card(ox + U(584), oy + U(382), U(566), U(204), "Screen reader", #NEONF_CARD_ELEVATED, 2.0, U(SliderRad))
+  Neon_Text(*Neon_FontSmall, ox + U(604), oy + U(436), "Ctrl + Windows + Enter starts and stops Narrator. Tab goes from control to control,", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
+  Neon_Text(*Neon_FontSmall, ox + U(604), oy + U(456), "and each says what it is, what it is called and how it stands.", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
+  NeonF_NameNext("Like this gallery")
+  If NeonF_IconButton(ox + U(604), oy + U(494), U(42), #NEONF_ICON_HEART, #False, #NEONF_BTN_TONAL) : StatusMsg = "Thank you" : EndIf
+  If NeonF_Button(ox + U(660), oy + U(494), U(190), U(42), "Have it say hello", #NEONF_BTN_TONAL) : NeonF_Announce("Hello from the Neon Arcade engine") : EndIf
+EndProcedure
+
 ; --- Window setup ---
 GL_HostPrepare()
 Gadget = OpenGLWindow("Neon Arcade - Complete Flutter-Style UI Gallery", #FG_W, #FG_H,
@@ -645,6 +699,7 @@ Repeat
   If dt < 0.0001 : dt = 0.0001 : ElseIf dt > 0.05 : dt = 0.05 : EndIf
 
   ApplyTheme()
+  Neon_RightToLeft(Bool(RightToLeft))                ; between two frames
 
   SetGadgetAttribute(Gadget, #PB_OpenGL_SetContext, #True)
   glBindFramebuffer(#GL_FRAMEBUFFER, 0)
@@ -672,9 +727,9 @@ Repeat
   If barAct = 3 : NeonF_PopupOpen(900, U(1000), U(68), U(264)) : EndIf
 
   ; Left NavigationRail
-  ActiveScreen = NeonF_NavRail(1, U(16), U(76), U(86), U(628), "Controls|Forms|Pickers|Overlays|Curves|Pro+Glass|Charts|Text",
+  ActiveScreen = NeonF_NavRail(1, U(16), U(76), U(86), U(628), "Controls|Forms|Pickers|Overlays|Curves|Pro+Glass|Charts|Text|World",
                                Str(#NEONF_ICON_SETTINGS) + "|" + Str(#NEONF_ICON_FILE) + "|" +
-                               Str(#NEONF_ICON_STAR) + "|" + Str(#NEONF_ICON_HOME) + "|" + Str(#NEONF_ICON_EYE) + "|" + Str(#NEONF_ICON_PLAY) + "|" + Str(#NEONF_ICON_LIST) + "|" + Str(#NEONF_ICON_EDIT),
+                               Str(#NEONF_ICON_STAR) + "|" + Str(#NEONF_ICON_HOME) + "|" + Str(#NEONF_ICON_EYE) + "|" + Str(#NEONF_ICON_PLAY) + "|" + Str(#NEONF_ICON_LIST) + "|" + Str(#NEONF_ICON_EDIT) + "|" + Str(#NEONF_ICON_GLOBE),
                                ActiveScreen, #False)
 
   Define shown.i, moveX.f
@@ -688,6 +743,7 @@ Repeat
       Case 5 : DrawProScreen(U(114) + moveX, U(76))
       Case 6 : DrawChartsScreen(U(114) + moveX, U(76))
       Case 7 : DrawTextScreen(U(114) + moveX, U(76))
+      Case 8 : DrawWorldScreen(U(114) + moveX, U(76))
     EndSelect
   Wend
 
@@ -702,6 +758,7 @@ Repeat
     If NeonF_DrawerItem("Pro, Glass & Scroll", #NEONF_ICON_PLAY, Bool(ActiveScreen = 5)) : ActiveScreen = 5 : DrawerOpen = 0 : EndIf
     If NeonF_DrawerItem("Charts & Long List", #NEONF_ICON_LIST, Bool(ActiveScreen = 6), "NEW") : ActiveScreen = 6 : DrawerOpen = 0 : EndIf
     If NeonF_DrawerItem("Text, Drag & Right Click", #NEONF_ICON_EDIT, Bool(ActiveScreen = 7), "NEW") : ActiveScreen = 7 : DrawerOpen = 0 : EndIf
+    If NeonF_DrawerItem("Languages & Reader", #NEONF_ICON_GLOBE, Bool(ActiveScreen = 8), "NEW") : ActiveScreen = 8 : DrawerOpen = 0 : EndIf
     NeonF_DrawerSection("APPEARANCE")
     If NeonF_DrawerItem(StringField("Switch to Dark|Switch to Light", DarkMode + 1, "|"), #NEONF_ICON_REFRESH)
       DarkMode ! 1 : DrawerOpen = 0

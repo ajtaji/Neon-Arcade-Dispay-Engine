@@ -25,6 +25,7 @@ The application kit (chapter 12 is the guide). Sizes given as numbers here are l
 | `Neon_FaceUI`, `Neon_FaceMono` | the selected typefaces' family names ("Segoe UI", "Consolas" at the start) |
 | `Neon_UIScale` | the display's scale; 1 at the start |
 | `Neon_MX`, `Neon_MY` | the pointer in canvas units for this frame |
+| `Neon_MirrorX` | `#True` while the canvas is turned round from right to left; set it with `Neon_RightToLeft` |
 | `Neon_MouseDown`, `Neon_MouseClicked`, `Neon_MouseReleased` | the button now; went down this frame; came up this frame |
 | `Neon_Wheel`, `Neon_KeyCode`, `Neon_KeyChar` | this frame's wheel notches, key and character, until a widget uses them |
 | `Neon_KeyCtrl` | Ctrl is held for this frame's key: set by the program after `Neon_ChromeBeginFrame` |
@@ -162,6 +163,18 @@ A panel: the body, and when `title` is not "", a header `HeaderH` high (26 by de
 ### Neon_IsJoinedUnit
 
 `#True` for a string unit that belongs to the character before it: the second half of a surrogate pair (U+DC00 to U+DFFF), a combining accent (U+0300 to U+036F), a variation selector (U+FE00 to U+FE0F), the joiner U+200D.
+
+### Neon_RightToLeft
+
+Turns the canvas round for a language that is read from right to left, or back: every shape, text, clip and hot zone, the pointer and the left and right arrow keys change sides, and the program goes on counting from 0 as before. A text itself, a picture, a clock and a circular progress are not mirrored. Call it between two frames, never inside one. `Neon_MirrorX` says which way the canvas is.
+
+### Neon_ShownText
+
+The string to draw from left to right for `Text`: words of Hebrew and Arabic turned round among the others, Arabic letters joined, brackets turned. `Neon_Text`, `Neon_TextRight` and `Neon_TextCentre` do this themselves; a program that calls `DrawGLText` passes this. A text without such letters comes back unchanged.
+
+### Neon_TextWidth
+
+The width of `Text` as those procedures draw it. Joined letters are narrower than single ones, so use this in place of `GetGLTextWidth` for a text that may be Arabic.
 
 ### Neon_FitText
 

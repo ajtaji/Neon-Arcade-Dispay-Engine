@@ -426,6 +426,8 @@ EndProcedure
 ; not touched. Bold and italic of a face registered from one regular file
 ; are the system's own emboldened and slanted forms of it.
 ; ----------------------------------------------------------------------
+XIncludeFile #PB_Compiler_FilePath + "GlBidi.pbi"
+
 #NEON_FACES_WINDOWS = 0
 #NEON_FACES_OPEN    = 1
 
@@ -615,8 +617,35 @@ EndProcedure
 Global Neon_MenuBlockX.f, Neon_MenuBlockY.f, Neon_MenuBlockW.f, Neon_MenuBlockH.f
 Global Neon_MenuBlockActive.b
 
+; The left and the right arrow change places
+Procedure nbTurnKey()
+  Select Neon_KeyCode
+    Case #PB_Shortcut_Left  : Neon_KeyCode = #PB_Shortcut_Right
+    Case #PB_Shortcut_Right : Neon_KeyCode = #PB_Shortcut_Left
+  EndSelect
+EndProcedure
+
+; A part of the canvas that keeps its own direction from right to left too - text being edited, a clock's dial:
+; X to X + W changes sides as a whole, and inside it everything, the pointer and the arrow keys as well, is as it was.
+Global nbKeepDepth.i = 0, nbKeepSum.f = 0.0
+Procedure nbKeepBegin(X.f, W.f)
+  If Not Neon_MirrorX : ProcedureReturn : EndIf
+  nbKeepDepth + 1 : If nbKeepDepth > 1 : ProcedureReturn : EndIf
+  nbKeepOn = #True : nbKeepShift = Util_BaseWidth - 2.0 * X - W : nbKeepSum = 2.0 * X + W
+  Neon_MX = nbKeepSum - Neon_MX : nbTurnKey()
+EndProcedure
+
+Procedure nbKeepEnd()
+  If nbKeepDepth <= 0 : ProcedureReturn : EndIf
+  nbKeepDepth - 1 : If nbKeepDepth > 0 : ProcedureReturn : EndIf
+  nbKeepOn = #False
+  Neon_MX = nbKeepSum - Neon_MX : nbTurnKey()
+EndProcedure
+
 Procedure Neon_ChromeBeginFrame(MousePhysX.i, MousePhysY.i, MouseIsDown.b, Wheel.i, KeyCode.i, KeyChar.i, Dt.f)
   MapPhysicalToVirtual(MousePhysX, MousePhysY, @Neon_MX, @Neon_MY)
+  While nbKeepDepth > 0 : nbKeepEnd() : Wend
+  If Neon_MirrorX : Neon_MX = Util_BaseWidth - Neon_MX : EndIf             ; the canvas is turned round, and the pointer with it
   Neon_MouseDown     = MouseIsDown
   Neon_MouseClicked  = Bool(MouseIsDown And Not Neon_MousePrev)
   Neon_MouseReleased = Bool(Not MouseIsDown And Neon_MousePrev)
@@ -624,6 +653,7 @@ Procedure Neon_ChromeBeginFrame(MousePhysX.i, MousePhysY.i, MouseIsDown.b, Wheel
   Neon_Wheel         = Wheel
   Neon_KeyCode       = KeyCode
   Neon_KeyChar       = KeyChar
+  If Neon_MirrorX : nbTurnKey() : EndIf                                    ; and the arrow keys
   Neon_DeltaTime     = Dt
   Neon_AnimationActive = #False
   Neon_HotCount      = 0
@@ -686,19 +716,39 @@ EndProcedure
 ; camera ignored: chrome lives in canvas space and does not pan or zoom.
 ; ----------------------------------------------------------------------
 Procedure Neon_Box(x.f, y.f, w.f, h.f, r.f, g.f, b.f, a.f = 1.0)
-  DrawGLBox(x, y, w, h, r, g, b, a, #True, #True)
+  DrawGLBox(nbX(x, w), y, w, h, r, g, b, a, #True, #True)
+EndProcedure
+
+; Called with every text drawn and its place, when set: the curved kit tells a screen reader with it.
+Prototype nbTold_Type(x.f, y.f, w.f, h.f, t.s)
+Global nbTold.nbTold_Type = 0
+
+; Every text goes through here: it is turned into the order it is seen in, and its place into the canvas's direction.
+Procedure nbDraw(*f.GLFont, x.f, w.f, y.f, t.s, shown.s, r.f, g.f, b.f, a.f)
+  If nbTold : nbTold(x, y, w, *f\LineHeight, t) : EndIf
+  DrawGLText(*f, nbX(x, w), y, shown, r, g, b, a, #True, #True)
 EndProcedure
 
 Procedure Neon_Text(*f.GLFont, x.f, y.f, t.s, r.f, g.f, b.f, a.f = 1.0)
-  If *f : DrawGLText(*f, x, y, t, r, g, b, a, #True, #True) : EndIf
+  Protected shown.s, w.f
+  If Not *f : ProcedureReturn : EndIf
+  shown = Neon_ShownText(t)
+  If Neon_MirrorX Or nbTold : w = GetGLTextWidth(*f, shown) : EndIf      ; else nobody asks for it
+  nbDraw(*f, x, w, y, t, shown, r, g, b, a)
 EndProcedure
 
 Procedure Neon_TextRight(*f.GLFont, xRight.f, y.f, t.s, r.f, g.f, b.f, a.f = 1.0)
-  If *f : DrawGLText(*f, xRight - GetGLTextWidth(*f, t), y, t, r, g, b, a, #True, #True) : EndIf
+  Protected shown.s, w.f
+  If Not *f : ProcedureReturn : EndIf
+  shown = Neon_ShownText(t) : w = GetGLTextWidth(*f, shown)
+  nbDraw(*f, xRight - w, w, y, t, shown, r, g, b, a)
 EndProcedure
 
 Procedure Neon_TextCentre(*f.GLFont, x.f, w.f, y.f, t.s, r.f, g.f, b.f, a.f = 1.0)
-  If *f : DrawGLText(*f, x + (w - GetGLTextWidth(*f, t)) / 2.0, y, t, r, g, b, a, #True, #True) : EndIf
+  Protected shown.s, tw.f
+  If Not *f : ProcedureReturn : EndIf
+  shown = Neon_ShownText(t) : tw = GetGLTextWidth(*f, shown)
+  nbDraw(*f, x + (w - tw) / 2.0, tw, y, t, shown, r, g, b, a)
 EndProcedure
 
 ; A string unit that belongs to the character before it: the second half
@@ -730,10 +780,10 @@ EndProcedure
 ; missing glyph is never what marks the cut.
 Procedure.s Neon_FitText(*f.GLFont, Text.s, MaxW.f)
   If Not *f Or Text = "" : ProcedureReturn Text : EndIf
-  If GetGLTextWidth(*f, Text) <= MaxW : ProcedureReturn Text : EndIf
+  If Neon_TextWidth(*f, Text) <= MaxW : ProcedureReturn Text : EndIf
   Protected tail.s = Chr($2026)
   If GLFontGlyphState(*f, $2026) <> #GLF_RESIDENT : tail = "..." : EndIf
-  If GetGLTextWidth(*f, tail) > MaxW : ProcedureReturn "" : EndIf
+  If Neon_TextWidth(*f, tail) > MaxW : ProcedureReturn "" : EndIf
 
   ; The longest prefix that still leaves room for the ellipsis. Width only
   ; grows with length, so halving finds it in a handful of measurements.
@@ -749,7 +799,7 @@ Procedure.s Neon_FitText(*f.GLFont, Text.s, MaxW.f)
       *u - SizeOf(Character)
     Wend
     cand = RTrim(Left(Text, cut)) + tail
-    If GetGLTextWidth(*f, cand) <= MaxW
+    If Neon_TextWidth(*f, cand) <= MaxW
       lo = half : best = cand
     Else
       hi = half - 1
@@ -851,7 +901,8 @@ Procedure.f Neon_PhysWinHeight()
   CompilerEndIf
 EndProcedure
 
-Procedure Neon_ScissorSet(x.f, y.f, w.f, h.f)
+; The clip where the canvas is not turned round any more
+Procedure nbScissor(x.f, y.f, w.f, h.f)
   If Util_BaseWidth <= 0 Or Util_BaseHeight <= 0 : ProcedureReturn : EndIf
   Protected sx.f = GL_ViewportW / Util_BaseWidth
   Protected sy.f = GL_ViewportH / Util_BaseHeight
@@ -866,6 +917,10 @@ Procedure Neon_ScissorSet(x.f, y.f, w.f, h.f)
   glEnable_(#GL_SCISSOR_TEST)
   glScissor_(px, py, pw, ph)
   GL_DrawLogClip(#True, x, y, w, h)          ; the canvas rectangle, for the draw log
+EndProcedure
+
+Procedure Neon_ScissorSet(x.f, y.f, w.f, h.f)
+  nbScissor(nbX(x, w), y, w, h)
 EndProcedure
 
 Procedure Neon_ScissorClear()
@@ -1160,7 +1215,7 @@ Procedure.b Neon_MenuBegin(Title.s)
   EndIf
 
   Protected tw.f = 40.0
-  If *Neon_FontUI : tw = GetGLTextWidth(*Neon_FontUI, Title) : EndIf
+  If *Neon_FontUI : tw = Neon_TextWidth(*Neon_FontUI, Title) : EndIf
   Protected tabW.f = tw + Neon_S(24.0)
   Protected tabX.f = Neon_MenuCursorX
   Neon_MenuTabX(idx) = tabX
@@ -1307,8 +1362,8 @@ Procedure.b Neon_MenuItem(Label.s, Shortcut.s = "", Enabled.b = #True, Checked.b
   ; measure for next frame's width
   Protected need.f = Neon_S(14.0) * 2 + Neon_S(18.0)
   If *Neon_FontUI
-    need + GetGLTextWidth(*Neon_FontUI, Label)
-    If Shortcut <> "" : need + Neon_S(46.0) + GetGLTextWidth(*Neon_FontSmall, Shortcut) : EndIf
+    need + Neon_TextWidth(*Neon_FontUI, Label)
+    If Shortcut <> "" : need + Neon_S(46.0) + Neon_TextWidth(*Neon_FontSmall, Shortcut) : EndIf
   EndIf
   If Neon_SubActive
     If need > Neon_SubMaxW : Neon_SubMaxW = need : EndIf
@@ -1397,7 +1452,7 @@ Procedure.b Neon_SubMenuBegin(Label.s)
   Neon_DropRows + Neon_S(24.0)
 
   Protected need.f = Neon_S(14.0) * 2 + Neon_S(40.0)
-  If *Neon_FontUI : need + GetGLTextWidth(*Neon_FontUI, Label) : EndIf
+  If *Neon_FontUI : need + Neon_TextWidth(*Neon_FontUI, Label) : EndIf
   If need > Neon_DropMaxW : Neon_DropMaxW = need : EndIf
 
   Neon_SubKey = Str(Neon_MenuOpenRoot) + ":" + Label
@@ -1802,7 +1857,7 @@ Procedure.i Neon_TabStrip(ID.i, x.f, y.f, w.f, h.f, Labels.s, Active.i, WithClos
     face(i) = *Neon_FontUI
     If Mid(Styles, i + 1, 1) = "i" And *Neon_FontItalic : face(i) = *Neon_FontItalic : EndIf
     tw = 60.0
-    If face(i) : tw = GetGLTextWidth(face(i), lbl) : EndIf
+    If face(i) : tw = Neon_TextWidth(face(i), lbl) : EndIf
     tabW = tw + Neon_S(26.0)
     If WithClose : tabW + side : EndIf
     If tabW > maxW : tabW = maxW : EndIf
@@ -2051,6 +2106,7 @@ Procedure.b Neon_TextInput(ID.i, x.f, y.f, w.f, h.f, *Text.String, Placeholder.s
   Protected placeAt.b                   ; a click in the field: the caret goes to the character under the pointer
   Protected key.s = Str(ID), scroll.f   ; this field's own scroll (Neon_TextScroll), as it was drawn last
   Neon_HotZone(x, y, w, h, Neon_HotKey(9, ID, 0))
+  nbKeepBegin(x, w)
 
   If Neon_MouseClicked
     If over
@@ -2219,6 +2275,7 @@ Procedure.b Neon_TextInput(ID.i, x.f, y.f, w.f, h.f, *Text.String, Placeholder.s
     Neon_Box(x + Neon_S(8) + cw - scroll, ty, Neon_S(1.5), th, Neon_C_AccR, Neon_C_AccG, Neon_C_AccB)
   EndIf
   Neon_ScissorClear()
+  nbKeepEnd()
   ProcedureReturn submitted
 EndProcedure
 
@@ -2317,7 +2374,7 @@ Procedure.b Neon_ListItem(Label.s, Depth.i = 0, Selected.b = #False, Group.b = #
   Label = Neon_FitText(*f, Label, rx - lx)
   Neon_Text(*f, lx, rowY + (Neon_ListRowH - th) / 2.0, Label, tr, tg, tb)
   If Detail <> ""
-    Detail = Neon_FitText(*f, Detail, rx - lx - GetGLTextWidth(*f, Label) - Neon_S(12))
+    Detail = Neon_FitText(*f, Detail, rx - lx - Neon_TextWidth(*f, Label) - Neon_S(12))
     Neon_TextRight(*f, rx, rowY + (Neon_ListRowH - th) / 2.0, Detail, Neon_C_FaintR, Neon_C_FaintG, Neon_C_FaintB)
   EndIf
 

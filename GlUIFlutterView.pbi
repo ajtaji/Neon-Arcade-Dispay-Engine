@@ -136,7 +136,7 @@ Procedure NeonF_Measure(Kind.i, Text.s, *W.Float, *H.Float, Icon.i = 0, MaxW.f =
   EndSelect
   If Not *f : *f = *Neon_FontUI : EndIf
   lh = Neon_S(16.0)
-  If *f : lh = *f\LineHeight : w = GetGLTextWidth(*f, Text) : EndIf
+  If *f : lh = *f\LineHeight : w = Neon_TextWidth(*f, Text) : EndIf
   Select Kind
     Case #NEONF_SIZE_BUTTON
       w + Neon_S(48.0) : If Icon : w + Neon_S(26.0) : EndIf
@@ -156,7 +156,7 @@ Procedure NeonF_Measure(Kind.i, Text.s, *W.Float, *H.Float, Icon.i = 0, MaxW.f =
           If *S
             nfAreaWrap(*S, @t, *f, nfMax(MaxW, 1.0), Bool(MaxW > 0.0))
             w = 0.0
-            For i = 0 To *S\LineCount - 1 : w = nfMax(w, GetGLTextWidth(*f, RTrim(nfAreaText(*S, i)))) : Next
+            For i = 0 To *S\LineCount - 1 : w = nfMax(w, Neon_TextWidth(*f, RTrim(nfAreaText(*S, i)))) : Next
             h = *S\LineCount * lh
             FreeStructure(*S)
           EndIf
@@ -344,7 +344,7 @@ Procedure nfRichMake(*S.nfRichState, Source.s, Room.f)
       groupW = 0.0
       PushListPosition(tok())
       Repeat
-        groupW + GetGLTextWidth(nfRichFont(tok()\Style), RTrim(tok()\Text))
+        groupW + Neon_TextWidth(nfRichFont(tok()\Style), RTrim(tok()\Text))
         If tok()\Ends : Break : EndIf
       Until NextElement(tok()) = 0
       PopListPosition(tok())
@@ -355,11 +355,11 @@ Procedure nfRichMake(*S.nfRichState, Source.s, Room.f)
     EndIf
     rest = tok()\Text
     Repeat
-      part = rest : w = GetGLTextWidth(*f, part)
-      If *f And part <> "" And x + GetGLTextWidth(*f, RTrim(part)) > Room
+      part = rest : w = Neon_TextWidth(*f, part)
+      If *f And part <> "" And x + Neon_TextWidth(*f, RTrim(part)) > Room
         fit = nfAreaFit(*f, @part, Len(part), nfMax(Room - x, 1.0))
         If fit < 1 And x = 0.0 : fit = 1 : EndIf
-        part = Left(part, fit) : w = GetGLTextWidth(*f, part)
+        part = Left(part, fit) : w = Neon_TextWidth(*f, part)
       EndIf
       rest = Mid(rest, Len(part) + 1)
       If *f : lineH = nfMax(lineH, *f\LineHeight) : EndIf
@@ -431,18 +431,21 @@ Procedure.s NeonF_RichText(ID.i, X.f, Y.f, W.f, Source.s, Selectable.b = #True)
 
   over = nfCanHit(X, Y, W, *S\Height)
   focused = Bool(Neon_FocusID = ID And ID <> 0)
+  nfSayBegin(#NEONF_ROLE_DOCUMENT, *S\Plain, X, Y, W, *S\Height)
   ; links first: a press on one is not the start of a selection
   ForEach *S\Pieces()
     If *S\Pieces()\Link <> ""
       linkNo + 1
       py = Y + *S\LineY(*S\Pieces()\Line)
       If Not NeonF_OverlayBlocksMouse() : nfZone(X + *S\Pieces()\X, py, *S\Pieces()\W, *S\LineH(*S\Pieces()\Line), Neon_HotKey(65, ID, linkNo)) : EndIf
+      nfSay(#NEONF_ROLE_LINK, Trim(*S\Pieces()\Text), X + *S\Pieces()\X, py, *S\Pieces()\W, *S\LineH(*S\Pieces()\Line), Neon_HotKey(65, ID, linkNo))
       If nfCanHit(X + *S\Pieces()\X, py, *S\Pieces()\W, *S\LineH(*S\Pieces()\Line))
         onLink = #True : If Neon_MouseClicked : clicked = *S\Pieces()\Link : EndIf
       EndIf
     EndIf
   Next
 
+  nfSayEnd()
   If Selectable
     If nfEditCmd And nfEditCmdID = ID
       Neon_FocusID = ID : focused = #True : Neon_KeyCode = nfEditCmd : Neon_KeyChar = 0 : Neon_KeyCtrl = #True
@@ -491,7 +494,7 @@ Procedure.s NeonF_RichText(ID.i, X.f, Y.f, W.f, Source.s, Selectable.b = #True)
     a = lo - *S\Pieces()\Start : b = hi - *S\Pieces()\Start
     If Selectable And hi > lo And a < Len(*S\Pieces()\Text) And b > 0
       If a < 0 : a = 0 : EndIf
-      x1 = GetGLTextWidth(*f, Left(*S\Pieces()\Text, a)) : x2 = GetGLTextWidth(*f, Left(*S\Pieces()\Text, b))
+      x1 = Neon_TextWidth(*f, Left(*S\Pieces()\Text, a)) : x2 = Neon_TextWidth(*f, Left(*S\Pieces()\Text, b))
       NeonF_RoundRect(X + *S\Pieces()\X + x1, Y + *S\LineY(*S\Pieces()\Line), x2 - x1, *S\LineH(*S\Pieces()\Line), Neon_S(2.0),
                       *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 0.30)
     EndIf
@@ -501,7 +504,7 @@ Procedure.s NeonF_RichText(ID.i, X.f, Y.f, W.f, Source.s, Selectable.b = #True)
     Neon_Text(*f, X + *S\Pieces()\X, py, *S\Pieces()\Text, r, g, bl)
     If *S\Pieces()\Link <> ""
       x1 = 0.45 : If nfCanHit(X + *S\Pieces()\X, Y + *S\LineY(*S\Pieces()\Line), *S\Pieces()\W, *S\LineH(*S\Pieces()\Line)) : x1 = 1.0 : EndIf
-      NeonF_RoundRect(X + *S\Pieces()\X, py + *f\LineHeight - Neon_S(2.0), GetGLTextWidth(*f, RTrim(*S\Pieces()\Text)), Neon_S(1.2), 0.0, r, g, bl, x1)
+      NeonF_RoundRect(X + *S\Pieces()\X, py + *f\LineHeight - Neon_S(2.0), Neon_TextWidth(*f, RTrim(*S\Pieces()\Text)), Neon_S(1.2), 0.0, r, g, bl, x1)
     EndIf
   Next
   ProcedureReturn clicked
@@ -573,9 +576,9 @@ Procedure nfViewFlush()
   If Not *f : *f = *Neon_FontUI : EndIf
   If Not *f : ProcedureReturn : EndIf
   lh = *f\LineHeight + Neon_S(3.0)
-  tw = GetGLTextWidth(*f, nfTipHead)
+  tw = Neon_TextWidth(*f, nfTipHead)
   ForEach nfTipLines()
-    vw = nfMax(vw, GetGLTextWidth(*f, nfTipLines()\Value)) : tw = nfMax(tw, GetGLTextWidth(*f, nfTipLines()\Text) + Neon_S(16.0) + vw + Neon_S(18.0))
+    vw = nfMax(vw, Neon_TextWidth(*f, nfTipLines()\Value)) : tw = nfMax(tw, Neon_TextWidth(*f, nfTipLines()\Text) + Neon_S(16.0) + vw + Neon_S(18.0))
   Next
   w = tw + Neon_S(22.0) : h = lh * (ListSize(nfTipLines()) + Bool(nfTipHead <> "")) + Neon_S(14.0)
   x = nfTipX + Neon_S(14.0) : If x + w > Util_BaseWidth - Neon_S(6.0) : x = nfTipX - w - Neon_S(14.0) : EndIf
@@ -629,7 +632,7 @@ Procedure.i NeonF_ChartEnd()
   If ListSize(nfChartList()) > 1
     ForEach nfChartList()
       NeonF_ChartColor(nfChartList()\Slot, @r, @g, @b)
-      v = GetGLTextWidth(*f, nfChartList()\Name) + Neon_S(32.0)
+      v = Neon_TextWidth(*f, nfChartList()\Name) + Neon_S(32.0)
       If lx > x And lx + v - Neon_S(16.0) > x + w : lx = x : y + lh + Neon_S(3.0) : EndIf
       NeonF_RoundRect(lx, y + lh * 0.5 - Neon_S(4.0), Neon_S(10.0), Neon_S(10.0), Neon_S(2.5), r, g, b)
       Neon_Text(*f, lx + Neon_S(15.0), y, nfChartList()\Name, *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
@@ -665,7 +668,7 @@ Procedure.i NeonF_ChartEnd()
   first = Round(lo / stepV - 0.0000001, #PB_Round_Up) * stepV
   For i = 0 To 40
     tick = first + i * stepV : If tick > hi + stepV * 0.001 : Break : EndIf
-    tickW = nfMax(tickW, GetGLTextWidth(*f, nfChartNumber(tick, stepV) + nfChartUnit))
+    tickW = nfMax(tickW, Neon_TextWidth(*f, nfChartNumber(tick, stepV) + nfChartUnit))
   Next
   Protected plotX.f = x + tickW + Neon_S(10.0), plotW.f = w - tickW - Neon_S(14.0)
   If plotW < Neon_S(20.0) : ProcedureReturn -1 : EndIf
@@ -683,11 +686,11 @@ Procedure.i NeonF_ChartEnd()
   ; Names along the axis, as many as fit side by side
   Protected name.s, widest.f, every.i = 1
   If nfChartLabels <> ""
-    For i = 0 To n - 1 : widest = nfMax(widest, GetGLTextWidth(*f, StringField(nfChartLabels, i + 1, "|"))) : Next
+    For i = 0 To n - 1 : widest = nfMax(widest, Neon_TextWidth(*f, StringField(nfChartLabels, i + 1, "|"))) : Next
     While band * every < widest + Neon_S(10.0) And every < n : every + 1 : Wend
     For i = 0 To n - 1
       If i % every : Continue : EndIf
-      name = StringField(nfChartLabels, i + 1, "|") : v = GetGLTextWidth(*f, name)
+      name = StringField(nfChartLabels, i + 1, "|") : v = Neon_TextWidth(*f, name)
       Neon_Text(*f, nfClamp(start + i * band - v * 0.5, x, x + w - v), bottom + Neon_S(6.0), name, *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
     Next
   EndIf
@@ -706,6 +709,25 @@ Procedure.i NeonF_ChartEnd()
     If hover < 0 : hover = 0 : EndIf
     If hover >= n : hover = n - 1 : EndIf
     nfChartIndex(Str(nfChartID)) = hover
+  EndIf
+
+  If nfAccOn
+    ; its numbers, series by series; along it with the arrows each place is spoken as it is reached
+    Protected told.s = "", mark.s
+    ForEach nfChartList()
+      told + nfChartList()\Name + ": "
+      For i = 0 To nfChartList()\Count - 1
+        If i >= 60 : told + "..." : Break : EndIf
+        v = PeekF(nfChartList()\Values + i * 4) : If IsNAN(v) Or IsInfinity(v) : Continue : EndIf
+        told + Trim(StringField(nfChartLabels, i + 1, "|") + " " + nfChartNumber(v, nfValueStep(v)) + nfChartUnit) + ", "
+      Next
+      If hover >= 0 And hover < nfChartList()\Count
+        v = PeekF(nfChartList()\Values + hover * 4)
+        If Not (IsNAN(v) Or IsInfinity(v)) : mark + ", " + Trim(nfChartList()\Name + " " + nfChartNumber(v, nfValueStep(v)) + nfChartUnit) : EndIf
+      EndIf
+    Next
+    nfSay(#NEONF_ROLE_IMAGE, nfChartTitle, nfChartX, nfChartY, nfChartW, nfChartH, Neon_HotKey(67, nfChartID, 0), #NEONF_IS_READONLY, Left(told, Len(told) - 2))
+    If hover >= 0 And Neon_NavOn : nfAccMarked(StringField(nfChartLabels, hover + 1, "|") + mark) : EndIf
   EndIf
 
   Protected base.f = plotY + plotH * (1.0 - (nfClamp(0.0, lo, hi) - lo) / (hi - lo)), vy.f, px.f, py.f, cx.f, barW.f, group.f, gap.f = Neon_S(2.0), rad.f, was.b
@@ -812,10 +834,11 @@ Procedure.i NeonF_PieChart(ID.i, X.f, Y.f, W.f, H.f, Title.s, *Values, Count.i, 
   Protected rad.f = nfMin(H * 0.5, W * 0.29) - Neon_S(4.0), cx.f = X + rad + Neon_S(4.0), cy.f = Y + H * 0.5
   If rad < Neon_S(12.0) : ProcedureReturn -1 : EndIf
   Protected inner.f = 0.0 : If Donut : inner = rad * 0.62 : EndIf
-  Protected dx.f = Neon_MX - cx, dy.f = Neon_MY - cy, dist.f = Sqr(dx * dx + dy * dy), ang.f, from.f = -#PI * 0.5, sweep.f
+  Protected dx.f = Neon_MX - cx, told.s, dy.f = Neon_MY - cy, dist.f = Sqr(dx * dx + dy * dy), ang.f, from.f = -#PI * 0.5, sweep.f
   Protected grow.f = Neon_Animate("nfpie:" + Str(ID), 1.0, 6.0, 0.0), lift.f, legendX.f = cx + rad + Neon_S(22.0), ly.f = cy - n * (lh + Neon_S(6.0)) * 0.5
   Protected legendW.f = X + W - legendX
 
+  If Neon_MirrorX And Not nbKeepOn : dx = -dx : EndIf              ; its slices go round as they always do
   If nfCanHit(X, Y, W, H)
     If dist <= rad And dist >= inner
       ang = ATan2(dx, dy) + #PI * 0.5 : If ang < 0.0 : ang + 2.0 * #PI : EndIf
@@ -836,6 +859,7 @@ Procedure.i NeonF_PieChart(ID.i, X.f, Y.f, W.f, H.f, Title.s, *Values, Count.i, 
     EndIf
     from + sweep
     name = StringField(Labels, i + 1, "|") : If Count > 8 And i = 7 : name = NeonF_WordOther : EndIf
+    If nfAccOn : told + name + " " + nfChartNumber(part(i), nfValueStep(part(i))) + Unit + " (" + StrD(part(i) / total * 100.0, 1) + "%), " : EndIf
     If legendW > Neon_S(60.0)
       If hover = i : NeonF_RoundRect(legendX - Neon_S(6.0), ly - Neon_S(2.0), legendW + Neon_S(6.0), lh + Neon_S(4.0), Neon_S(6.0), *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB, 0.08) : EndIf
       NeonF_RoundRect(legendX, ly + lh * 0.5 - Neon_S(4.0), Neon_S(10.0), Neon_S(10.0), Neon_S(2.5), r, g, b)
@@ -845,6 +869,7 @@ Procedure.i NeonF_PieChart(ID.i, X.f, Y.f, W.f, H.f, Title.s, *Values, Count.i, 
     If hover = i : nfTipBegin(Neon_MX, Neon_MY, "") : nfTipAdd(name, nfChartNumber(part(i), nfValueStep(part(i))) + Unit, i) : EndIf
     ly + lh + Neon_S(6.0)
   Next
+  nfSay(#NEONF_ROLE_IMAGE, Title, X, Y, W, H, 0, #NEONF_IS_READONLY, Left(told, Len(told) - 2))
   If Donut
     Neon_TextCentre(*fb, cx - inner, inner * 2.0, cy - *fb\LineHeight * 0.5, nfChartNumber(total, nfValueStep(total)) + Unit, *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
   EndIf

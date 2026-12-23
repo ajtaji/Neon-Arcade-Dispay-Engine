@@ -20,6 +20,8 @@ The optional curved Material-style UI kit (chapter 12 introduces it). Include it
 | `#NEONF_PAGE_SLIDE`, `#NEONF_PAGE_FADE` | 0, 1 | the two ways of `NeonF_PageNext` |
 | `#NEONF_CHART_LINE`, `#NEONF_CHART_AREA`, `#NEONF_CHART_BAR` | 0, 1, 2 | the kinds of `NeonF_ChartSeries` |
 | `#NEONF_TOUCH_IDLE`, `#NEONF_TOUCH_WAIT`, `#NEONF_TOUCH_SCROLL`, `#NEONF_TOUCH_PASS`, `#NEONF_TOUCH_TAP`, `#NEONF_TOUCH_HELD` | 0 to 5 | the values of `NeonF_TouchState` |
+| `#NEONF_ROLE_TEXT`, `#NEONF_ROLE_BUTTON`, `#NEONF_ROLE_CHECK`, `#NEONF_ROLE_RADIO`, `#NEONF_ROLE_SLIDER`, `#NEONF_ROLE_PROGRESS`, `#NEONF_ROLE_SPINNER`, `#NEONF_ROLE_EDIT`, `#NEONF_ROLE_COMBO`, `#NEONF_ROLE_TAB`, `#NEONF_ROLE_LIST`, `#NEONF_ROLE_LISTITEM`, `#NEONF_ROLE_TABLE`, `#NEONF_ROLE_ROW`, `#NEONF_ROLE_HEADER`, `#NEONF_ROLE_TREE`, `#NEONF_ROLE_TREEITEM`, `#NEONF_ROLE_MENU`, `#NEONF_ROLE_MENUITEM`, `#NEONF_ROLE_DIALOG`, `#NEONF_ROLE_LINK`, `#NEONF_ROLE_IMAGE`, `#NEONF_ROLE_GROUP`, `#NEONF_ROLE_DOCUMENT` | 0 to 23 | what `NeonF_Describe` says a thing is |
+| `#NEONF_IS_DISABLED`, `#NEONF_IS_CHECKED`, `#NEONF_IS_SELECTED`, `#NEONF_IS_EXPANDABLE`, `#NEONF_IS_EXPANDED`, `#NEONF_IS_PASSWORD`, `#NEONF_IS_READONLY`, `#NEONF_IS_MULTILINE` | 1, 2, 4, 8, 16, 32, 64, 128 | how it stands, added up |
 | `#NEONF_CURVE_LINEAR`, `#NEONF_CURVE_EASE_OUT_CUBIC`, `#NEONF_CURVE_EASE_IN_OUT`, `#NEONF_CURVE_EASE_OUT_BACK`, `#NEONF_CURVE_ELASTIC_OUT`, `#NEONF_CURVE_BOUNCE_OUT` | 0 to 5 | the easing curves evaluated by `NeonF_Ease` |
 
 ## Globals
@@ -34,6 +36,9 @@ The optional curved Material-style UI kit (chapter 12 introduces it). Include it
 | `NeonF_CursorAuto` | `#True` at the start: `NeonF_OverlayEnd` gives that shape to the window's OpenGL gadget |
 | `NeonF_RowX`, `NeonF_RowY`, `NeonF_RowW`, `NeonF_RowH` | where the row is that `NeonF_ListNext` or `NeonF_TableNext` gave last, for a program that draws it itself |
 | `NeonF_WordCut`, `NeonF_WordCopy`, `NeonF_WordPaste`, `NeonF_WordSelectAll`, `NeonF_WordOther` | the words the kit writes itself, in the menu of a text input and for the rest of a pie chart; a program may set them in its own language |
+| `NeonF_WordMonths`, `NeonF_WordWeekdays`, `NeonF_WordAmPm` | the words of the calendar and the clock, with `\|` between them; the week begins with Sunday |
+| `NeonF_WordIcons`, `NeonF_WordClear`, `NeonF_WordRemove`, `NeonF_WordIncrease`, `NeonF_WordDecrease`, `NeonF_WordFromTo`, `NeonF_WordDivider`, `NeonF_WordSpace`, `NeonF_WordSorted`, `NeonF_WordColourParts`, `NeonF_WordTime` | words only a screen reader is given: what each icon means (in the order of `#NEONF_ICON_`), and what has no text of its own on the screen. A program in another language sets them too |
+| `NeonF_AccessAuto`, `NeonF_ImeAuto` | `#True` at the start: the kit answers screen readers and works with input methods through the OpenGL gadget's window procedure (Windows). A program that does this itself sets them to `#False` before the first frame |
 | `NeonF_KeyShift` | Shift is held for this frame's key or click. The keyboard is asked as well, so a host needs it only for a pad or a replay; set it after `Neon_ChromeBeginFrame`, as `Neon_KeyCtrl`. `NeonF_OverlayEnd` clears it |
 | `NeonF_LogOn` | `#True` while curved primitives are being recorded into `NeonF_Log()` |
 | `NeonF_Log()` | list of `NeonFLogEntry` records captured between `NeonF_LogStart` and `NeonF_LogStop` |
@@ -738,3 +743,23 @@ Draws `Count` floats at `*Values` as parts of a whole, with their names and shar
 ### NeonF_ChartColor
 
 The colour of `Slot` 0 to 7 for the active theme. The order is chosen so that neighbours stay apart for readers who are colour-blind.
+
+## Screen readers
+
+On Windows every widget of the kit tells Narrator, NVDA and other programs that use UI Automation what it is, what it is called, its value and its state, and does what they ask: press, toggle, set a value or a text, take the focus, open and close. A program has to do nothing for it but call `NeonF_KeyboardNav` or `NeonF_HostFrame` in every frame. Texts drawn with `Neon_Text` are read as they stand, and a hot zone of the program's own is called by the text drawn in it. Until something asks, all this costs next to nothing.
+
+### NeonF_NameNext
+
+Gives the next widget a name, and with `Help` a further word about it: for an icon button, which is otherwise called by its icon's meaning, or for a list, which has no title. A `NeonF_Tooltip` in the same place names an icon button too.
+
+### NeonF_Describe
+
+Tells about something the program draws itself. `Role` is one of `#NEONF_ROLE_`, `Flags` are `#NEONF_IS_` added up, `Zone` the hot zone that takes its press, 0 for none. Call it in every frame.
+
+### NeonF_Announce
+
+Has the screen reader say `Text`, wherever the focus is: a job is done, a message has come. Snackbars and dialogs do it by themselves.
+
+### NeonF_Access
+
+Collects what is said even when no screen reader has asked, or stops doing so: for a test.

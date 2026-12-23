@@ -90,6 +90,7 @@ EndProcedure
 ; Give it every event WindowEvent() or WaitWindowEvent() returns, before the program's own Select. #True: it was input
 ; for the kit.
 Procedure.b NeonF_HostEvent(Event.i)
+  Protected key.i
   Select Event
     Case #PB_Event_Menu
       If EventMenu() = 1001 : nfHostKey(#PB_Shortcut_Escape, 0) : ProcedureReturn #True : EndIf     ; OpenGLWindow's own shortcut
@@ -110,7 +111,9 @@ Procedure.b NeonF_HostEvent(Event.i)
         Case #PB_EventType_LeftButtonUp    : nfHostDown = #False
         Case #PB_EventType_RightButtonDown : nfHostRight = #True
         Case #PB_EventType_MouseWheel      : nfHostWheel + GetGadgetAttribute(Util_MainGadgetID, #PB_OpenGL_WheelDelta)
-        Case #PB_EventType_KeyDown         : nfHostKey(GetGadgetAttribute(Util_MainGadgetID, #PB_OpenGL_Key), 0)
+        Case #PB_EventType_KeyDown
+          key = GetGadgetAttribute(Util_MainGadgetID, #PB_OpenGL_Key)
+          If key <> 229 : nfHostKey(key, 0) : EndIf                  ; 229: the input method has taken this one for itself
         Case #PB_EventType_Input           : nfHostKey(0, GetGadgetAttribute(Util_MainGadgetID, #PB_OpenGL_Input))
         Case #PB_EventType_LostFocus       : nfHostDown = #False : ClearList(nfKeys())
         Case #PB_EventType_MouseMove, #PB_EventType_Focus, #PB_EventType_KeyUp, #PB_EventType_MouseEnter, #PB_EventType_MouseLeave
@@ -212,7 +215,7 @@ Procedure NeonF_HostFrame(Dt.f, KeyNav.b = #True)
     ctrl = #True
   EndIf
 
-  MapPhysicalToVirtual(x, y, @vx, @vy)
+  MapPhysicalToVirtual(x, y, @vx, @vy) : If Neon_MirrorX : vx = Util_BaseWidth - vx : EndIf
   If NeonF_Touch Or nfHostFinger Or NeonF_TouchState <> #NEONF_TOUCH_IDLE Or nfGlideOn
     nfTouchStep(vx, vy, @down, @right, @atStart, Dt)
   EndIf
@@ -288,6 +291,21 @@ Procedure.f nfReveal(*H.nfHiddenZone)
   ProcedureReturn 0.0
 EndProcedure
 
+; The focus goes to Neon_HotPrev(Pick); Hid is its hidden zone, -1 when all of it shows.
+Procedure nfNavPick(Pick.i, Hid.i)
+  Protected shift.f, kind.i
+  If Hid >= 0
+    shift = nfReveal(@nfHiddenPrev(Hid))
+    kind = (nfHiddenPrev(Hid)\ID >> 42) & $3FFFFF
+    Neon_HotPrev(Pick)\id = nfHiddenPrev(Hid)\ID
+    ; a button has no number of its own: it is known by its place, and that has just changed
+    If kind >= 20 And kind <= 22 : Neon_HotPrev(Pick)\id = Neon_HotKey(kind, nfHiddenPrev(Hid)\X, nfHiddenPrev(Hid)\Y + shift) : EndIf
+    Neon_HotPrev(Pick)\x = nfHiddenPrev(Hid)\X : Neon_HotPrev(Pick)\y = nfHiddenPrev(Hid)\Y + shift
+    Neon_HotPrev(Pick)\w = nfHiddenPrev(Hid)\W : Neon_HotPrev(Pick)\h = nfHiddenPrev(Hid)\H
+  EndIf
+  Neon_NavID = Neon_HotPrev(Pick)\id
+EndProcedure
+
 ; One step of the focus: Neon_ChromeBeginNav with the difference that #NEON_NAV_NEXT and #NEON_NAV_PREV also go to the
 ; controls a scroll view, a list, a table or a tree hides, and bring them into view. A pad's host calls it in place of
 ; Neon_ChromeBeginNav.
@@ -297,7 +315,7 @@ Procedure NeonF_BeginNav(Action.i, Dt.f, KeyChar.i = 0)
     ProcedureReturn
   EndIf
   ; Both kinds in the order they were drawn: a hidden one as -1 - its number
-  Protected i.i, j.i, n.i, cur.i = -1, pick.i, hid.i = -1, shift.f, kind.i
+  Protected i.i, j.i, n.i, cur.i = -1, pick.i, hid.i = -1
   Protected Dim order.i(Neon_HotPrevCount + nfHiddenPrevCount)
   For i = 0 To Neon_HotPrevCount
     While j < nfHiddenPrevCount And nfHiddenPrev(j)\Before <= i
@@ -328,17 +346,35 @@ Procedure NeonF_BeginNav(Action.i, Dt.f, KeyChar.i = 0)
     If Neon_HotPrevCount >= #NEON_MAXHOT : Neon_ChromeBeginNav(Action, Dt, KeyChar) : ProcedureReturn : EndIf
     pick = Neon_HotPrevCount : Neon_HotPrevCount + 1
   EndIf
-  If hid >= 0
-    shift = nfReveal(@nfHiddenPrev(hid))
-    kind = (nfHiddenPrev(hid)\ID >> 42) & $3FFFFF
-    Neon_HotPrev(pick)\id = nfHiddenPrev(hid)\ID
-    ; a button has no number of its own: it is known by its place, and that has just changed
-    If kind >= 20 And kind <= 22 : Neon_HotPrev(pick)\id = Neon_HotKey(kind, nfHiddenPrev(hid)\X, nfHiddenPrev(hid)\Y + shift) : EndIf
-    Neon_HotPrev(pick)\x = nfHiddenPrev(hid)\X : Neon_HotPrev(pick)\y = nfHiddenPrev(hid)\Y + shift
-    Neon_HotPrev(pick)\w = nfHiddenPrev(hid)\W : Neon_HotPrev(pick)\h = nfHiddenPrev(hid)\H
+  nfNavPick(pick, hid) : Neon_ChromeBeginNav(#NEON_NAV_NONE, Dt, KeyChar)
+EndProcedure
+
+; What was asked for from outside: the focus goes there, and a press is made there with it. #True when that was this
+; frame's doing.
+Procedure.b nfAskGo(Dt.f)
+  Protected i.i, pick.i = -1, hid.i = -1, zone.i = nfAskZone, act.i = #NEON_NAV_NONE, kind.i = (nfAskZone >> 42) & $3FFFFF
+  If nfAsk <> #nfAskFocus And nfAsk <> #nfAskPress : ProcedureReturn #False : EndIf
+  If nfAsk = #nfAskPress : act = #NEON_NAV_ACTIVATE : EndIf
+  If kind = 45                                         ; two thumbs, one zone
+    nfRangeThumb(Str((zone >> 21) & $1FFFFF)) = zone & 1 : zone = zone & ~$1FFFFF : act = #NEON_NAV_NONE
   EndIf
-  Neon_NavID = Neon_HotPrev(pick)\id
-  Neon_ChromeBeginNav(#NEON_NAV_NONE, Dt, KeyChar)
+  For i = 0 To Neon_HotPrevCount - 1 : If Neon_HotPrev(i)\id = zone : pick = i : Break : EndIf : Next
+  For i = 0 To nfHiddenPrevCount - 1 : If nfHiddenPrev(i)\ID = zone : hid = i : Break : EndIf : Next
+  If pick < 0
+    If hid < 0 Or Neon_HotPrevCount >= #NEON_MAXHOT : ProcedureReturn #False : EndIf
+    pick = Neon_HotPrevCount : Neon_HotPrevCount + 1
+  EndIf
+  nfKbdOn = #True : nfKbdMX = Neon_MX : nfKbdMY = Neon_MY
+  Select kind
+    Case 9, 46  : nfNavWant = #True : Neon_FocusID = 0 : act = #NEON_NAV_NONE      ; a text input is pressed by giving it the keyboard
+    Case 56, 57                                                                     ; a suggestion: the input keeps the keyboard
+    Default     : Neon_FocusID = 0
+  EndSelect
+  nfAsk = #nfAskNone
+  nfNavPick(pick, hid)
+  Neon_ChromeBeginNav(act, Dt)
+  Neon_AnimationActive = #True
+  ProcedureReturn #True
 EndProcedure
 
 ; ----------------------------------------------------------------------------
@@ -350,6 +386,7 @@ EndProcedure
 Procedure.b NeonF_DragSource(ID.i, X.f, Y.f, W.f, H.f, Type.s, Content.s, Label.s = "")
   Protected over.b = nfCanHit(X, Y, W, H)
   If Not NeonF_OverlayBlocksMouse() And Not nfDnd\Active : nfZone(X, Y, W, H, Neon_HotKey(63, ID, 0)) : EndIf
+  If Label <> "" : nfSay(#NEONF_ROLE_BUTTON, Label, X, Y, W, H, Neon_HotKey(63, ID, 0), nfSayIf(Bool(nfDnd\Active And nfDnd\ID = ID), #NEONF_IS_SELECTED)) : EndIf
   If over And Neon_MouseClicked And Not nfDnd\Active
     nfDnd\ID = ID : nfDnd\X = Neon_MX : nfDnd\Y = Neon_MY
     If Neon_NavOn
@@ -403,6 +440,161 @@ Procedure.b NeonF_DropTarget(X.f, Y.f, W.f, H.f, Types.s, *Content.String, *Type
 EndProcedure
 
 ; ----------------------------------------------------------------------------
+; THE WINDOW'S OWN MESSAGES (Windows): a screen reader's question, and the input methods of Chinese, Japanese and Korean
+; ----------------------------------------------------------------------------
+; A program that has its own window procedure for these sets them to #False before the first frame.
+Global NeonF_AccessAuto.b = #True, NeonF_ImeAuto.b = #True
+
+CompilerIf #PB_Compiler_OS = #PB_OS_Windows
+Prototype.i nfImmGet_Type(hwnd.i)
+Prototype.l nfImmRelease_Type(hwnd.i, himc.i)
+Prototype.l nfImmString_Type(himc.i, index.l, *buf, bytes.l)
+Prototype.l nfImmAssociate_Type(hwnd.i, himc.i, flags.l)
+Prototype.l nfImmNotify_Type(himc.i, action.l, index.l, value.l)
+Prototype.l nfImmWindow_Type(himc.i, *form)
+Global nfImmGet.nfImmGet_Type, nfImmRelease.nfImmRelease_Type, nfImmString.nfImmString_Type, nfImmAssociate.nfImmAssociate_Type
+Global nfImmNotify.nfImmNotify_Type, nfImmCandidate.nfImmWindow_Type, nfImmCompose.nfImmWindow_Type
+Global nfImmLib.i = 0, nfHookWnd.i = 0, *nfHookOld = 0, nfImeState.i = -1, nfImePX.i, nfImePY.i, nfImePH.i
+
+Structure nfImeForm                ; CANDIDATEFORM: index, style, point, area
+  index.l
+  style.l
+  x.l : y.l
+  left.l : top.l : right.l : bottom.l
+EndStructure
+Structure nfComposeForm            ; COMPOSITIONFORM: style, point, area
+  style.l
+  x.l : y.l
+  left.l : top.l : right.l : bottom.l
+EndStructure
+Structure nfImeCharPos             ; IMECHARPOSITION
+  size.l
+  char.l
+  x.l : y.l
+  lineH.l
+  left.l : top.l : right.l : bottom.l
+EndStructure
+
+Procedure.s nfImeText(himc.i, Which.l)
+  Protected bytes.l = nfImmString(himc, Which, 0, 0), *buf, text.s = ""
+  If bytes <= 0 : ProcedureReturn "" : EndIf
+  *buf = AllocateMemory(bytes + 2)
+  If *buf : nfImmString(himc, Which, *buf, bytes) : text = PeekS(*buf, bytes / 2, #PB_Unicode) : FreeMemory(*buf) : EndIf
+  ProcedureReturn text
+EndProcedure
+
+; The window of candidates opens under the caret
+Procedure nfImePlace(hwnd.i)
+  Protected himc.i, cand.nfImeForm, comp.nfComposeForm
+  If Not nfImmGet : ProcedureReturn : EndIf
+  himc = nfImmGet(hwnd) : If Not himc : ProcedureReturn : EndIf
+  cand\style = $80 : cand\x = nfImePX : cand\y = nfImePY + nfImePH                     ; CFS_EXCLUDE: not over the line itself
+  cand\left = nfImePX : cand\top = nfImePY : cand\right = nfImePX + 2 : cand\bottom = nfImePY + nfImePH
+  comp\style = 2 : comp\x = nfImePX : comp\y = nfImePY
+  If nfImmCandidate : nfImmCandidate(himc, @cand) : EndIf
+  If nfImmCompose : nfImmCompose(himc, @comp) : EndIf
+  nfImmRelease(hwnd, himc)
+EndProcedure
+
+; What is being put together is taken as it stands
+Procedure nfImeFinish(hwnd.i)
+  Protected himc.i
+  If nfCompText = "" Or Not nfImmGet : ProcedureReturn : EndIf
+  himc = nfImmGet(hwnd)
+  If himc : nfImmNotify(himc, $15, 1, 0) : nfImmRelease(hwnd, himc) : EndIf             ; NI_COMPOSITIONSTR, CPS_COMPLETE
+EndProcedure
+
+Procedure.i nfHostProc(hwnd.i, msg.l, wParam.i, lParam.i)
+  Protected result.i, himc.i, *P.nfImeCharPos, pt.POINT, *old = *nfHookOld
+  Select msg
+    Case $3D                                                       ; WM_GETOBJECT
+      If NeonF_AccessAuto : result = nfUiaGetObject(hwnd, wParam, lParam) : If result : ProcedureReturn result : EndIf : EndIf
+    Case $201, $204, $8 : nfImeFinish(hwnd)                        ; a button pressed, the keyboard lost
+    Case $281                                                      ; WM_IME_SETCONTEXT: the text is shown where it is typed, not in a window
+      If nfImeState = 1 : lParam & ~$80000000 : EndIf
+    Case $10D                                                      ; WM_IME_STARTCOMPOSITION
+      If nfImeState = 1 : nfCompText = "" : nfCompCaret = 0 : nfImePlace(hwnd) : ProcedureReturn 0 : EndIf
+    Case $10F                                                      ; WM_IME_COMPOSITION
+      If nfImeState = 1
+        himc = nfImmGet(hwnd)
+        If himc
+          If lParam & $800 : nfTextIn + nfImeText(himc, $800) : nfCompText = "" : nfCompCaret = 0 : EndIf                      ; GCS_RESULTSTR
+          If lParam & $8                                           ; GCS_COMPSTR
+            nfCompText = nfImeText(himc, $8) : nfCompCaret = Len(nfCompText)
+            If lParam & $80 : nfCompCaret = nfImmString(himc, $80, 0, 0) & $FFFF : EndIf                                      ; GCS_CURSORPOS
+            If nfCompCaret > Len(nfCompText) : nfCompCaret = Len(nfCompText) : EndIf
+          EndIf
+          nfImmRelease(hwnd, himc)
+        EndIf
+        If lParam = 0 : nfCompText = "" : nfCompCaret = 0 : EndIf
+        nfAccWake()
+        ProcedureReturn 0
+      EndIf
+    Case $10E                                                      ; WM_IME_ENDCOMPOSITION
+      If nfImeState = 1 : nfCompText = "" : nfCompCaret = 0 : nfAccWake() : ProcedureReturn 0 : EndIf
+    Case $288                                                      ; WM_IME_REQUEST, IMR_QUERYCHARPOSITION
+      If nfImeState = 1 And wParam = 6 And lParam
+        *P = lParam : pt\x = nfImePX : pt\y = nfImePY : ClientToScreen_(hwnd, @pt)
+        *P\x = pt\x : *P\y = pt\y : *P\lineH = nfImePH
+        *P\left = pt\x : *P\top = pt\y : *P\right = pt\x + 2 : *P\bottom = pt\y + nfImePH
+        ProcedureReturn 1
+      EndIf
+    Case $2                                                        ; WM_DESTROY: screen readers let go of it
+      If nfUiaReturn : nfUiaReturn(hwnd, 0, 0, 0) : EndIf
+      nfHostHook(#False)
+  EndSelect
+  ProcedureReturn CallWindowProc_(*old, hwnd, msg, wParam, lParam)
+EndProcedure
+
+; Listens to the OpenGL gadget's window, or stops to
+Procedure nfHostHook(State.b)
+  Protected hwnd.i = 0
+  If State And (NeonF_AccessAuto Or NeonF_ImeAuto) And IsGadget(Util_MainGadgetID) : hwnd = GadgetID(Util_MainGadgetID) : EndIf
+  If hwnd = nfHookWnd : ProcedureReturn : EndIf
+  If nfHookWnd And IsWindow_(nfHookWnd) And GetWindowLongPtr_(nfHookWnd, #GWLP_WNDPROC) = @nfHostProc() : SetWindowLongPtr_(nfHookWnd, #GWLP_WNDPROC, *nfHookOld) : EndIf
+  nfHookWnd = hwnd : nfImeState = -1
+  If hwnd
+    If NeonF_ImeAuto And Not nfImmLib
+      nfImmLib = OpenLibrary(#PB_Any, "imm32.dll")
+      If nfImmLib
+        nfImmGet = GetFunction(nfImmLib, "ImmGetContext") : nfImmRelease = GetFunction(nfImmLib, "ImmReleaseContext")
+        nfImmString = GetFunction(nfImmLib, "ImmGetCompositionStringW") : nfImmAssociate = GetFunction(nfImmLib, "ImmAssociateContextEx")
+        nfImmNotify = GetFunction(nfImmLib, "ImmNotifyIME") : nfImmCandidate = GetFunction(nfImmLib, "ImmSetCandidateWindow")
+        nfImmCompose = GetFunction(nfImmLib, "ImmSetCompositionWindow")
+      EndIf
+    EndIf
+    *nfHookOld = GetWindowLongPtr_(hwnd, #GWLP_WNDPROC)
+    SetWindowLongPtr_(hwnd, #GWLP_WNDPROC, @nfHostProc())
+  EndIf
+EndProcedure
+
+; The end of a frame: the input method is there while something takes its text, and nowhere else - keys that are the
+; program's own shortcuts, and passwords, must not end up in it.
+Procedure nfImeFrame()
+  Protected want.i = 0, x.i, y.i, h.i
+  If nfImeWanted : want = 1 : ElseIf Neon_FocusID And Not nfImeOff : want = 2 : EndIf      ; 2: another kit's field, left to Windows
+  nfImeWanted = #False : nfImeOff = #False
+  If want <> 1 : nfTextIn = "" : EndIf
+  If Not nfHookWnd Or Not NeonF_ImeAuto Or Not nfImmAssociate : ProcedureReturn : EndIf
+  If want <> nfImeState
+    If want <> 1 : nfImeFinish(nfHookWnd) : nfCompText = "" : nfCompCaret = 0 : nfTextIn = "" : EndIf
+    If want : nfImmAssociate(nfHookWnd, 0, $10) : Else : nfImmAssociate(nfHookWnd, 0, 0) : EndIf      ; IACE_DEFAULT: the window's own
+    nfImeState = want : nfImePX = -1
+  EndIf
+  If want = 1 And Util_BaseWidth > 0.0 And Util_BaseHeight > 0.0
+    x = GL_ViewportX + nfImeX * GL_ViewportW / Util_BaseWidth : y = GL_ViewportY + nfImeY * GL_ViewportH / Util_BaseHeight
+    h = nfImeH * GL_ViewportH / Util_BaseHeight
+    If x <> nfImePX Or y <> nfImePY Or h <> nfImePH : nfImePX = x : nfImePY = y : nfImePH = h : nfImePlace(nfHookWnd) : EndIf
+  EndIf
+EndProcedure
+
+CompilerElse
+; Linux: GTK's input methods and ATK have to be written where they can be tried.
+Procedure nfHostHook(State.b) : EndProcedure
+Procedure nfImeFrame() : nfImeWanted = #False : nfImeOff = #False : nfTextIn = "" : EndProcedure
+CompilerEndIf
+
+; ----------------------------------------------------------------------------
 ; THE END OF A FRAME (called by NeonF_OverlayEnd)
 ; ----------------------------------------------------------------------------
 Procedure nfHostFlush()
@@ -419,7 +611,7 @@ Procedure nfHostFlush()
       If Not *f : *f = *Neon_FontUI : EndIf
       Protected w.f = Neon_S(28.0), h.f = Neon_S(30.0), x.f = Neon_MX + Neon_S(12.0), y.f = Neon_MY + Neon_S(10.0), lh.f
       If *f : lh = *f\LineHeight : h = nfMax(h, lh + Neon_S(10.0)) : EndIf
-      If *f And nfDnd\Label <> "" : w = GetGLTextWidth(*f, nfDnd\Label) + Neon_S(24.0) : EndIf
+      If *f And nfDnd\Label <> "" : w = Neon_TextWidth(*f, nfDnd\Label) + Neon_S(24.0) : EndIf
       x = nfClamp(x, 0.0, nfMax(Util_BaseWidth - w, 0.0)) : y = nfClamp(y, 0.0, nfMax(Util_BaseHeight - h, 0.0))
       NeonF_Shadow(x, y, w, h, h * 0.5, 4.0)
       NeonF_RoundRect(x, y, w, h, h * 0.5, *T\PrimaryContR, *T\PrimaryContG, *T\PrimaryContB, 0.96)
@@ -429,6 +621,7 @@ Procedure nfHostFlush()
     nfDnd\Armed = #False
   EndIf
   nfSysType = "" : nfSysData = ""
+  nfHostHook(#True) : nfImeFrame()
 
   NeonF_CursorShape = nfCursorFind() : nfCursorWant = -1
   If NeonF_CursorAuto And NeonF_CursorShape <> nfCursorMade And IsGadget(Util_MainGadgetID)

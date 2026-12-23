@@ -73,7 +73,12 @@ nfSearchPop\Hi = -1 : nfCombo\Hi = -1
 
 ; What the last call of the engine found, for the input that made it.
 Global nfEdFocused.b, nfEdChanged.b, nfEdShown.b, nfEdEscaped.b, nfEdPlace.b, nfEdExtend.b
-Global nfEdText.s, nfEdCaretX.f, nfEdSelX1.f, nfEdSelX2.f, nfEdTextW.f
+Global nfEdText.s, nfEdCaretX.f, nfEdLo.i, nfEdHi.i, nfEdTextW.f, nfEdOff.f, nfEdRoom.f, nfEdComp.i = -1
+; What the system's input method is putting together (Chinese, Japanese, Korean), and what it has finished
+Global nfCompText.s = "", nfCompCaret.i = 0, nfTextIn.s = ""
+Global nfImeWanted.b = #False                   ; a text input that is no password has the keyboard this frame
+Global nfImeOff.b = #False                      ; one that takes no such text has it
+Global nfImeX.f, nfImeY.f, nfImeH.f             ; where its caret is, on the canvas as it lies in the window
 Global nfAreaAtEnd.b
 Global nfEdClicks.i                                          ; clicks on this place in a row, 0 when this frame has none
 Global nfClickMs.q, nfClickN.i, nfClickX.f, nfClickY.f, nfClickID.i
@@ -84,6 +89,7 @@ Procedure nfResetEdit()
   nfEditDragID = 0 : nfEditDragT = 0.0
   nfNavWant = #False : NeonF_KeyShift = #False
   nfClickN = 0 : nfClickID = 0 : nfEditCmd = 0 : nfEditCmdID = 0
+  nfCompText = "" : nfTextIn = "" : nfCompCaret = 0
 EndProcedure
 
 Procedure.b nfShift()
@@ -97,6 +103,105 @@ Procedure.b nfCtrlKey()
   If Neon_KeyChar >= 32 And UCase(Chr(Neon_KeyChar)) <> UCase(Chr(Neon_KeyCode & $FFFF)) : ProcedureReturn #False : EndIf
   If Neon_KeyCode And GL_KeyHeld(#GL_Key_Alt) : ProcedureReturn #False : EndIf
   ProcedureReturn #True
+EndProcedure
+
+; ----------------------------------------------------------------------------
+; ONE LINE, WHICHEVER WAY IT RUNS
+; ----------------------------------------------------------------------------
+; Which way a line of input runs: as its first letter says; an empty one with the canvas.
+Procedure.i nfBaseOf(Text.s)
+  Protected *L.nbLine
+  If Text = "" : ProcedureReturn Neon_MirrorX : EndIf
+  If Not nbNeeded(Text) : ProcedureReturn 0 : EndIf
+  *L = nbFor(Text, -1)
+  ProcedureReturn *L\Base
+EndProcedure
+
+; Its order when that differs from the text's, else 0
+Procedure.i nfRowFor(Text.s)
+  If nbNeeded(Text) : ProcedureReturn nbFor(Text, -1) : EndIf
+  ProcedureReturn 0
+EndProcedure
+
+Procedure.f nfRowWidth(*f.GLFont, Text.s)
+  Protected *L.nbLine = nfRowFor(Text)
+  If *L : ProcedureReturn GetGLTextWidth(*f, *L\Shown) : EndIf
+  ProcedureReturn GetGLTextWidth(*f, Text)
+EndProcedure
+
+; A line that runs to the left stands at the right end of its room, and every line does when the canvas is turned round.
+Procedure.f nfRowOff(*f.GLFont, Text.s, Room.f)
+  If (Not Neon_MirrorX And nfBaseOf(Text) = 0) Or Not *f : ProcedureReturn 0.0 : EndIf
+  ProcedureReturn nfMax(Room - nfRowWidth(*f, Text), 0.0)
+EndProcedure
+
+; Where the caret stands before the character Pos, from the line's left end
+Procedure.f nfRowX(*f.GLFont, Text.s, Pos.i)
+  Protected *L.nbLine = nfRowFor(Text), v.i, x1.f, x2.f
+  If Not *f : ProcedureReturn 0.0 : EndIf
+  If Not *L : ProcedureReturn GetGLTextWidth(*f, Left(Text, Pos)) : EndIf
+  If Pos >= *L\Count : If *L\Base : ProcedureReturn 0.0 : EndIf : ProcedureReturn GetGLTextWidth(*f, *L\Shown) : EndIf
+  v = *L\ToShown(Pos)
+  x1 = GetGLTextWidth(*f, Left(*L\Shown, v)) : x2 = GetGLTextWidth(*f, Left(*L\Shown, v + 1))
+  If *L\Half(Pos) : ProcedureReturn (x1 + x2) * 0.5 : EndIf
+  If *L\Level(Pos) & 1 : ProcedureReturn x2 : EndIf
+  ProcedureReturn x1
+EndProcedure
+
+Procedure nfRowDraw(*f.GLFont, Text.s, X.f, Y.f, R.f, G.f, B.f, A.f)
+  Protected *L.nbLine = nfRowFor(Text), shown.s = Text
+  If Not *f Or Text = "" : ProcedureReturn : EndIf
+  If *L : shown = *L\Shown : EndIf
+  nbDraw(*f, X, GetGLTextWidth(*f, shown), Y, Text, shown, R, G, B, A)
+EndProcedure
+
+; Runs over what is drawn of the characters Lo to Hi - 1: in a line of two directions these are several places.
+; Under: a line below them, else a field behind them.
+Procedure nfRowParts(*f.GLFont, Text.s, Lo.i, Hi.i, X.f, Y.f, H.f, A.f, Under.b)
+  Protected *L.nbLine = nfRowFor(Text), v.i, i.i, from.i = -1, x1.f, x2.f, n.i = Len(Text), in.b
+  If Lo < 0 : Lo = 0 : EndIf
+  If Hi > n : Hi = n : EndIf
+  If Hi <= Lo Or Not *f : ProcedureReturn : EndIf
+  If *L : n = *L\ShownCount : EndIf
+  For v = 0 To n
+    in = #False
+    If v < n : i = v : If *L : i = *L\FromShown(v) : EndIf : in = Bool(i >= Lo And i < Hi) : EndIf
+    If Not *L And v < n And v <> Lo And v <> Hi : Continue : EndIf
+    If in And from < 0
+      from = v
+    ElseIf Not in And from >= 0
+      If *L
+        x1 = GetGLTextWidth(*f, Left(*L\Shown, from)) : x2 = GetGLTextWidth(*f, Left(*L\Shown, v))
+      Else
+        x1 = GetGLTextWidth(*f, Left(Text, from)) : x2 = GetGLTextWidth(*f, Left(Text, v))
+      EndIf
+      If Under
+        NeonF_RoundRect(X + x1, Y, x2 - x1, Neon_S(1.4), 0.0, NeonF_Theme\OnSurfaceR, NeonF_Theme\OnSurfaceG, NeonF_Theme\OnSurfaceB, A)
+      Else
+        NeonF_RoundRect(X + x1 - Neon_S(1.0), Y, x2 - x1 + Neon_S(2.0), H, Neon_S(3.0), NeonF_Theme\PrimaryR, NeonF_Theme\PrimaryG, NeonF_Theme\PrimaryB, A)
+      EndIf
+      from = -1
+    EndIf
+  Next
+EndProcedure
+
+Procedure nfRowSel(*f.GLFont, Text.s, Lo.i, Hi.i, X.f, Y.f, H.f, A.f)
+  nfRowParts(*f, Text, Lo, Hi, X, Y, H, A, #False)
+EndProcedure
+
+Procedure nfRowMark(*f.GLFont, Text.s, Lo.i, Hi.i, X.f, Y.f)
+  nfRowParts(*f, Text, Lo, Hi, X, Y, 0.0, 0.9, #True)
+EndProcedure
+
+; Tells the input method where to put its window of candidates
+Procedure nfImeAt(X.f, Y.f, H.f)
+  nfImeX = nbX(X, 0.0) : nfImeY = Y : nfImeH = H
+EndProcedure
+
+; A unit that belongs to the character before it: Neon_IsJoinedUnit, and the vowel marks of Hebrew and Arabic
+Procedure.b nfJoined(c.i)
+  If Neon_IsJoinedUnit(c) : ProcedureReturn #True : EndIf
+  ProcedureReturn Bool(c >= $591 And c <= $8FF And nbReady And nbClass(c) = #nbNSM)
 EndProcedure
 
 ; ----------------------------------------------------------------------------
@@ -257,7 +362,7 @@ EndProcedure
 Procedure.i nfEditBefore(Text.s, Pos.i)
   If Pos <= 0 : ProcedureReturn 0 : EndIf
   Pos - 1
-  While Pos > 0 And Neon_IsJoinedUnit(Asc(Mid(Text, Pos + 1, 1))) : Pos - 1 : Wend
+  While Pos > 0 And nfJoined(Asc(Mid(Text, Pos + 1, 1))) : Pos - 1 : Wend
   ProcedureReturn Pos
 EndProcedure
 
@@ -265,7 +370,7 @@ Procedure.i nfEditAfter(Text.s, Pos.i)
   Protected n.i = Len(Text)
   If Pos >= n : ProcedureReturn n : EndIf
   Pos + 1
-  While Pos < n And Neon_IsJoinedUnit(Asc(Mid(Text, Pos + 1, 1))) : Pos + 1 : Wend
+  While Pos < n And nfJoined(Asc(Mid(Text, Pos + 1, 1))) : Pos + 1 : Wend
   ProcedureReturn Pos
 EndProcedure
 
@@ -274,6 +379,8 @@ Procedure.b nfEditKeys(*S.nfEditState, *Text.String, Multi.b, Secret.b)
   Protected lo.i, hi.i, clip.s, changed.b = #False, shift.b = #False, ctrl.b = nfCtrlKey(), place.i
   If Neon_KeyCode : shift = nfShift() : EndIf
   nfEditRange(*S, @lo, @hi)
+  ; the canvas may have turned the arrows round already
+  If nfBaseOf(*Text\s) <> Bool(Neon_MirrorX And Not nbKeepOn) : nbTurnKey() : EndIf
 
   If ctrl And Neon_KeyCode
     Select Neon_KeyCode
@@ -409,6 +516,8 @@ Procedure.b nfEditFocus(ID.i, *S.nfEditState, *Text.String, Over.b, Inside.b, Zo
   If Neon_TextAllID = ID                          ; the chrome's way to ask for the whole text
     Neon_TextAllID = 0 : *S\Anchor = 0 : *S\Caret = Len(*Text\s)
   EndIf
+  If focused And Zone <> 0 And ((Zone >> 42) & $3FFFFF) = 46 : nfImeWanted = #True : EndIf
+  If focused And Secret : nfImeOff = #True : EndIf
   If focused And Neon_CaretFocusID <> ID : Neon_CaretFocusID = ID : nfEdShown = #True : EndIf
   If Not focused And Neon_CaretFocusID = ID : Neon_CaretFocusID = 0 : EndIf
   If Not focused : *S\Kind = 0 : EndIf
@@ -417,19 +526,44 @@ EndProcedure
 
 ; The caret's place nearest to Px, measured from the start of Text.
 Procedure.i nfEditHit(*f.GLFont, Text.s, Px.f)
-  Protected n.i = Len(Text), lo.i = 0, hi.i = n, half.i, after.i
-  If Px <= 0.0 Or n = 0 : ProcedureReturn 0 : EndIf
-  If Not *f : ProcedureReturn n : EndIf
+  Protected n.i = Len(Text), lo.i = 0, hi.i = n, half.i, after.i, shown.s = Text, *L.nbLine = nfRowFor(Text), x1.f, x2.f, i.i
+  If n = 0 : ProcedureReturn 0 : EndIf
+  If *L : shown = *L\Shown : n = *L\ShownCount : hi = n : EndIf
+  If Not *f Or n = 0 : ProcedureReturn Len(Text) : EndIf
+  If Px <= 0.0 : If *L : ProcedureReturn *L\Base * *L\Count : EndIf : ProcedureReturn 0 : EndIf
   While lo < hi
     half = (lo + hi + 1) / 2
-    If GetGLTextWidth(*f, Left(Text, half)) <= Px : lo = half : Else : hi = half - 1 : EndIf
+    If GetGLTextWidth(*f, Left(shown, half)) <= Px : lo = half : Else : hi = half - 1 : EndIf
   Wend
-  While lo > 0 And lo < n And Neon_IsJoinedUnit(Asc(Mid(Text, lo + 1, 1))) : lo - 1 : Wend
+  If *L
+    If lo >= n : If *L\Base : ProcedureReturn 0 : EndIf : ProcedureReturn *L\Count : EndIf
+    x1 = GetGLTextWidth(*f, Left(shown, lo)) : x2 = GetGLTextWidth(*f, Left(shown, lo + 1))
+    i = *L\FromShown(lo)
+    If i + 1 < *L\Count And *L\Half(i + 1)                  ; two letters in one sign: right half, left half
+      If Px > x1 + (x2 - x1) * 0.75 : ProcedureReturn i : ElseIf Px > x1 + (x2 - x1) * 0.25 : ProcedureReturn i + 1 : EndIf
+      i + 1
+    ElseIf Bool(Px > (x1 + x2) * 0.5) = Bool(*L\Level(i) & 1)
+      ProcedureReturn i
+    EndIf
+    i + 1 : While i < *L\Count And nfJoined(Asc(Mid(Text, i + 1, 1))) : i + 1 : Wend
+    ProcedureReturn i
+  EndIf
+  While lo > 0 And lo < n And nfJoined(Asc(Mid(Text, lo + 1, 1))) : lo - 1 : Wend
   If lo < n
     after = nfEditAfter(Text, lo)
     If Px > (GetGLTextWidth(*f, Left(Text, lo)) + GetGLTextWidth(*f, Left(Text, after))) * 0.5 : lo = after : EndIf
   EndIf
   ProcedureReturn lo
+EndProcedure
+
+; Text an input method has finished goes in as one step. #True when there was some.
+Procedure.b nfImeTake(*S.nfEditState, *Text.String, Multi.b)
+  Protected t.s = nfTextIn
+  If t = "" : ProcedureReturn #False : EndIf
+  nfTextIn = "" : t = ReplaceString(t, #CR$, "")
+  If Not Multi : t = ReplaceString(t, #LF$, " ") : EndIf
+  nfEditReplace(*S, *Text, t, 0, #False)
+  ProcedureReturn #True
 EndProcedure
 
 ; A drag held outside its box moves on at this pace, whatever the frame rate.
@@ -452,18 +586,26 @@ EndProcedure
 ; Runs one single-line input for this frame: the text starts at TextX and Room is the width it shows in.
 ; #True when Return submitted it.
 Procedure.b nfEditLine(ID.i, *S.nfEditState, *Text.String, *CaretPos.Integer, *f.GLFont, TextX.f, Room.f, Mask.s,
-                       Over.b, Inside.b, Zone.i, Enabled.b)
+                       Over.b, Inside.b, Zone.i, Enabled.b, Ime.b = #True)
   Protected submitted.b = #False, px.f, pos.i, lo.i, hi.i
   nfEdChanged = #False : nfEdShown = #False : nfEdEscaped = #False
+  Protected key.i, was.i, had.s
+  If nfAskedText(Zone) And Enabled                            ; a screen reader's user has dictated it, or another program set it
+    *S\Anchor = 0 : *S\Caret = Len(*Text\s)
+    nfEditReplace(*S, *Text, ReplaceString(ReplaceString(nfAskText, #CR$, ""), #LF$, " "), 0, Bool(Mask <> "")) : nfEdChanged = #True
+  EndIf
+  If Enabled And Neon_FocusID = ID And Mask = "" And Ime      ; finished as the pointer went elsewhere: it still belongs here
+    If nfImeTake(*S, *Text, #False) : nfEdChanged = #True : EndIf
+  EndIf
   nfEdFocused = nfEditFocus(ID, *S, *Text, Over, Inside, Zone, Enabled, Bool(Mask <> ""))
 
-  nfEdText = nfEditMasked(*Text\s, Mask)
+  nfEdText = nfEditMasked(*Text\s, Mask) : nfEdOff = nfRowOff(*f, nfEdText, Room) : nfEdRoom = Room : nfEdComp = -1
   If nfEdPlace And *f
     px = Neon_MX - TextX
-    pos = nfEditHit(*f, nfEdText, nfClamp(px, 0.0, Room) + *S\ScrollX)
+    pos = nfEditHit(*f, nfEdText, nfClamp(px, 0.0, Room) + *S\ScrollX - nfEdOff)
     If nfEdExtend And (px < 0.0 Or px > Room)
       If nfEditDragDue()
-        If px < 0.0 : pos = nfEditBefore(*Text\s, pos) : Else : pos = nfEditAfter(*Text\s, pos) : EndIf
+        If Bool(px < 0.0) <> nfBaseOf(nfEdText) : pos = nfEditBefore(*Text\s, pos) : Else : pos = nfEditAfter(*Text\s, pos) : EndIf
       EndIf
     EndIf
     nfEditMove(*S, pos, nfEdExtend)
@@ -476,7 +618,14 @@ Procedure.b nfEditLine(ID.i, *S.nfEditState, *Text.String, *CaretPos.Integer, *f
 
   If nfEdFocused
     Neon_CaretPhase + Neon_DeltaTime * 3.4
-    nfEdChanged = nfEditKeys(*S, *Text, #False, Bool(Mask <> ""))
+    key = Neon_KeyCode : was = *S\Caret : If nfAccOn : had = *Text\s : EndIf
+    If nfEditKeys(*S, *Text, #False, Bool(Mask <> "")) : nfEdChanged = #True : EndIf
+    If Not Ime : nfImeOff = #True : EndIf
+    If Mask = "" And Ime
+      nfImeWanted = #True
+      If nfCompText <> "" And *S\Caret <> *S\Anchor : nfEditReplace(*S, *Text, "", 0, #False) : nfEdChanged = #True : EndIf      ; it takes the place of what is selected
+      If nfImeTake(*S, *Text, #False) : nfEdChanged = #True : EndIf
+    EndIf
     Select Neon_KeyCode
       Case #PB_Shortcut_Home   : nfEditMove(*S, 0, nfShift()) : Neon_KeyCode = 0
       Case #PB_Shortcut_End    : nfEditMove(*S, Len(*Text\s), nfShift()) : Neon_KeyCode = 0
@@ -484,23 +633,25 @@ Procedure.b nfEditLine(ID.i, *S.nfEditState, *Text.String, *CaretPos.Integer, *f
       Case #PB_Shortcut_Escape : Neon_FocusID = 0 : nfEdFocused = #False : nfEdEscaped = #True : Neon_KeyCode = 0
     EndSelect
   EndIf
+  If nfAccOn And Mask = "" And (key Or had <> *Text\s) : nfAccCaret(key, had, *Text\s, was, *S\Caret) : EndIf
   If nfEdShown : Neon_CaretMs = ElapsedMilliseconds() : EndIf
   If nfEdFocused : Neon_CaretDrawn = #True : EndIf
   If *CaretPos : *CaretPos\i = *S\Caret : EndIf
   *S\Moved = #False
 
   nfEdText = nfEditMasked(*Text\s, Mask)
-  nfEditRange(*S, @lo, @hi)
-  nfEdCaretX = 0.0 : nfEdSelX1 = 0.0 : nfEdSelX2 = 0.0 : nfEdTextW = 0.0
-  If *f
-    nfEdTextW = GetGLTextWidth(*f, nfEdText)
-    nfEdCaretX = GetGLTextWidth(*f, Left(nfEdText, *S\Caret))
-    If hi > lo
-      nfEdSelX1 = GetGLTextWidth(*f, Left(nfEdText, lo)) : nfEdSelX2 = GetGLTextWidth(*f, Left(nfEdText, hi))
-    EndIf
+  nfEditRange(*S, @lo, @hi) : pos = *S\Caret
+  If nfEdFocused And nfCompText <> "" And Mask = "" And Ime                      ; what is being put together, at the caret
+    nfEdText = Left(nfEdText, pos) + nfCompText + Mid(nfEdText, pos + 1)
+    nfEdComp = pos : pos + nfCompCaret : lo = pos : hi = pos
   EndIf
-  If Not nfEdFocused Or nfEdTextW <= Room
+  nfEdLo = lo : nfEdHi = hi : nfEdCaretX = 0.0 : nfEdTextW = 0.0
+  If *f : nfEdTextW = nfRowWidth(*f, nfEdText) : nfEdCaretX = nfRowX(*f, nfEdText, pos) : EndIf
+  nfEdOff = nfRowOff(*f, nfEdText, Room)
+  If nfEdTextW <= Room
     *S\ScrollX = 0.0
+  ElseIf Not nfEdFocused
+    *S\ScrollX = (nfEdTextW - Room) * nfBaseOf(nfEdText)                         ; its beginning shows
   Else
     If nfEdCaretX - *S\ScrollX > Room : *S\ScrollX = nfEdCaretX - Room : EndIf
     If nfEdCaretX - *S\ScrollX < 0.0 : *S\ScrollX = nfEdCaretX : EndIf
@@ -512,16 +663,16 @@ EndProcedure
 ; Draws what nfEditLine just ran: selection, text or placeholder, caret. The caller has set the clip.
 Procedure nfEditLineDraw(*S.nfEditState, *f.GLFont, TextX.f, TextY.f, LineH.f, Alpha.f, Placeholder.s, PlaceAlpha.f)
   Protected *T.NeonFTheme = @NeonF_Theme
-  Protected x0.f = TextX - *S\ScrollX
-  If nfEdFocused And nfEdSelX2 > nfEdSelX1
-    NeonF_RoundRect(x0 + nfEdSelX1 - Neon_S(1.0), TextY, nfEdSelX2 - nfEdSelX1 + Neon_S(2.0), LineH, Neon_S(3.0),
-                    *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 0.30)
-  EndIf
+  Protected x0.f = TextX - *S\ScrollX + nfEdOff
+  If nfEdFocused : nfRowSel(*f, nfEdText, nfEdLo, nfEdHi, x0, TextY, LineH, 0.30) : EndIf
   If nfEdText = "" And Placeholder <> ""
-    Neon_Text(*f, TextX, TextY, Placeholder, *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB, PlaceAlpha)
+    nfRowDraw(*f, Placeholder, TextX + nfRowOff(*f, Placeholder, nfEdRoom), TextY, *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB, PlaceAlpha)
+    If Neon_MirrorX : x0 = TextX + nfEdRoom : EndIf
   Else
-    Neon_Text(*f, x0, TextY, nfEdText, *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB, Alpha)
+    nfRowDraw(*f, nfEdText, x0, TextY, *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB, Alpha)
   EndIf
+  If nfEdComp >= 0 : nfRowMark(*f, nfEdText, nfEdComp, nfEdComp + Len(nfCompText), x0, TextY + LineH - Neon_S(1.0)) : EndIf
+  If nfEdFocused : nfImeAt(x0 + nfEdCaretX, TextY, LineH) : EndIf
   If nfEdFocused And Neon_CaretOn()
     NeonF_RoundRect(x0 + nfEdCaretX, TextY, Neon_S(1.8), LineH, Neon_S(0.9), *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 1.0)
   EndIf
@@ -543,14 +694,14 @@ EndProcedure
 Procedure.i nfAreaFit(*f.GLFont, *At, Count.i, Room.f)
   Protected lo.i = 0, hi.i = 32, half.i
   If hi > Count : hi = Count : EndIf
-  While GetGLTextWidth(*f, PeekS(*At, hi)) <= Room
+  While Neon_TextWidth(*f, PeekS(*At, hi)) <= Room
     lo = hi
     If hi = Count : ProcedureReturn Count : EndIf
     hi * 2 : If hi > Count : hi = Count : EndIf
   Wend
   While lo < hi - 1
     half = (lo + hi) / 2
-    If GetGLTextWidth(*f, PeekS(*At, half)) <= Room : lo = half : Else : hi = half : EndIf
+    If Neon_TextWidth(*f, PeekS(*At, half)) <= Room : lo = half : Else : hi = half : EndIf
   Wend
   ProcedureReturn lo
 EndProcedure
@@ -586,7 +737,7 @@ Procedure nfAreaWrap(*S.nfEditState, *Text.String, *f.GLFont, Room.f, Wrap.b)
           cut = k + 1
         Else
           If cut < 1 : cut = 1 : EndIf
-          While cut > 1 And Neon_IsJoinedUnit(PeekC(*base + (at + cut) * unit)) : cut - 1 : Wend
+          While cut > 1 And nfJoined(PeekC(*base + (at + cut) * unit)) : cut - 1 : Wend
         EndIf
         nfAreaAdd(*S, at, cut, Bool(at + cut < rowEnd))
         at + cut
@@ -614,8 +765,15 @@ EndProcedure
 
 ; The caret's place in Line nearest to Px. nfAreaAtEnd: it is the end of a line cut inside a word, which is
 ; also the start of the next one.
+; Where a line stands: one broken at a space does not leave a gap for it at the right end
+Procedure.f nfAreaOff(*S.nfEditState, *f.GLFont, Line.i)
+  Protected row.s = nfAreaText(*S, Line)
+  If *S\LineSoft(Line) And nfBaseOf(row) = 0 : row = RTrim(row) : EndIf
+  ProcedureReturn nfRowOff(*f, row, *S\WrapRoom)
+EndProcedure
+
 Procedure.i nfAreaHit(*S.nfEditState, *f.GLFont, Line.i, Px.f)
-  Protected row.s = nfAreaText(*S, Line), pos.i = nfEditHit(*f, row, Px)
+  Protected row.s = nfAreaText(*S, Line), pos.i = nfEditHit(*f, row, Px - nfAreaOff(*S, *f, Line))
   nfAreaAtEnd = #False
   If *S\LineSoft(Line) And pos >= *S\LineLen(Line)
     If Right(row, 1) = " " : pos = *S\LineLen(Line) - 1 : Else : nfAreaAtEnd = #True : EndIf
@@ -625,7 +783,8 @@ EndProcedure
 
 Procedure.f nfAreaCaretX(*S.nfEditState, *f.GLFont, Line.i)
   If Not *f : ProcedureReturn 0.0 : EndIf
-  ProcedureReturn GetGLTextWidth(*f, Left(nfAreaText(*S, Line), *S\Caret - *S\LineStart(Line)))
+  Protected row.s = nfAreaText(*S, Line)
+  ProcedureReturn nfRowX(*f, row, *S\Caret - *S\LineStart(Line)) + nfAreaOff(*S, *f, Line)
 EndProcedure
 
 ; ----------------------------------------------------------------------------
@@ -714,6 +873,7 @@ Procedure nfSuggestFlush(*P.nfSuggestState, Tag.i, MaxRows.i)
   NeonF_RoundBorder(*P\X, popY, *P\W, popH, rad, Neon_S(1.0), *T\OutlineVarR, *T\OutlineVarG, *T\OutlineVarB, 0.7)
 
   Protected *f.GLFont = *Neon_FontUI, lh.f = Neon_S(16.0) : If *f : lh = *f\LineHeight : EndIf
+  nfSayBegin(#NEONF_ROLE_LIST, "", *P\X, popY, *P\W, popH, #True)
   Protected rowY.f, rowW.f = *P\W - pad * 2.0, row.i, over.b
   For i = 0 To vis - 1
     row = *P\Scroll + i
@@ -722,6 +882,9 @@ Procedure nfSuggestFlush(*P.nfSuggestState, Tag.i, MaxRows.i)
     over = Neon_Hit(*P\X + pad, rowY, rowW, rowH)
     nfZone(*P\X + pad, rowY, rowW, rowH, Neon_HotKey(Tag, *P\ID, row))
     If over And moved : *P\Hi = row : EndIf
+    nfSay(#NEONF_ROLE_LISTITEM, *P\Rows(), *P\X + pad, rowY, rowW, rowH, Neon_HotKey(Tag, *P\ID, row), nfSayIf(Bool(*P\Hi = row), #NEONF_IS_SELECTED), "", #True)
+    nfSayPlace(row + 1, count)
+    If *P\Hi = row And Not over : nfAccMarked(*P\Rows()) : EndIf          ; gone to with the arrows, while the keyboard stays in the input
     If *P\Hi = row
       NeonF_RoundRect(*P\X + pad, rowY, rowW, rowH, Neon_S(*T\RadiusSmall), *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB, 0.10)
     EndIf
@@ -734,6 +897,7 @@ Procedure nfSuggestFlush(*P.nfSuggestState, Tag.i, MaxRows.i)
       ProcedureReturn
     EndIf
   Next
+  nfSayEnd()
   If count > vis
     Protected barH.f = popH - rad * 2.0, thumb.f = nfMax(barH * vis / count, Neon_S(14.0))
     NeonF_RoundRect(*P\X + *P\W - Neon_S(5.0), popY + rad + (barH - thumb) * *P\Scroll / (count - vis), Neon_S(3.0), thumb,

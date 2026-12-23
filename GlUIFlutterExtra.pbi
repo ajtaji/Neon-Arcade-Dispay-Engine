@@ -31,6 +31,9 @@ Global NewMap nfTimeMode.i()       ; 0=Hour, 1=Minute
 Global NewMap nfCpHue.f()
 Global NewMap nfExpH.f()
 Global NewMap nfSpinEdit.String()  ; the text of a spin box while it is being typed in
+; The calendar's and the clock's words, which a program may put in its own language
+Global NeonF_WordMonths.s = "January|February|March|April|May|June|July|August|September|October|November|December"
+Global NeonF_WordWeekdays.s = "Su|Mo|Tu|We|Th|Fr|Sa", NeonF_WordAmPm.s = "AM|PM"
 Global NewMap nfRangeThumb.i()     ; the thumb a key or pad moves: 0=low, 1=high
 Global NewMap nfTableCount.i()
 
@@ -167,6 +170,9 @@ Procedure.b NeonF_RangeSlider(ID.i, X.f, Y.f, W.f, H.f, *Low.Float, *High.Float,
   EndIf
 
   Protected changed.b = #False
+  Protected asked.f
+  If Enabled And nfAskedNum(Neon_HotKey(45, ID, 0), @asked) : *Low\f = nfClamp(asked, MinVal, *High\f) : changed = #True : EndIf
+  If Enabled And nfAskedNum(Neon_HotKey(45, ID, 1), @asked) : *High\f = nfClamp(asked, *Low\f, MaxVal) : changed = #True : EndIf
   If Enabled
     If over And Neon_NavOn
       ; pressed by a key or a pad it changes thumb, Left and Right move that one
@@ -203,6 +209,12 @@ Procedure.b NeonF_RangeSlider(ID.i, X.f, Y.f, W.f, H.f, *Low.Float, *High.Float,
   xHi = X + padX + spanW * nHi
   Protected alpha.f = 1.0 : If Not Enabled : alpha = 0.38 : EndIf
 
+  xLo = X + padX + spanW * (*Low\f - MinVal) / (MaxVal - MinVal) : xHi = X + padX + spanW * (*High\f - MinVal) / (MaxVal - MinVal)
+  nfSay(#NEONF_ROLE_SLIDER, Trim(Label + " " + StringField(NeonF_WordFromTo, 1, "|")), xLo - thumbR, Y, thumbR * 2.0, H, Neon_HotKey(45, ID, 0), nfSayIf(Bool(Not Enabled), #NEONF_IS_DISABLED))
+  nfSayRange(*Low\f, MinVal, *High\f, (MaxVal - MinVal) * 0.05)
+  nfSay(#NEONF_ROLE_SLIDER, Trim(Label + " " + StringField(NeonF_WordFromTo, 2, "|")), xHi - thumbR, Y, thumbR * 2.0, H, Neon_HotKey(45, ID, 1), nfSayIf(Bool(Not Enabled), #NEONF_IS_DISABLED))
+  nfSayRange(*High\f, *Low\f, MaxVal, (MaxVal - MinVal) * 0.05)
+  If Neon_NavID = Neon_HotKey(45, ID, 0) And nfRangeThumb(Str(ID)) = 1 : nfAccNavAs = Neon_HotKey(45, ID, 1) : EndIf
   If Label <> "" : Neon_Text(*f, X, Y, Label, *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB, alpha) : EndIf
   If ShowValues
     Protected rTxt.s
@@ -263,6 +275,12 @@ Procedure.b NeonF_TextArea(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = "",
   EndIf
   *S\Top + nfGlideRows(scrollKey, lh)
 
+  Protected key0.i, was.i, had.s, wasLine.i
+  If nfAskedText(zone) And Enabled
+    *S\Anchor = 0 : *S\Caret = Len(*Text\s)
+    nfEditReplace(*S, *Text, ReplaceString(nfAskText, #CR$, ""), 0, #False) : changed = #True
+  EndIf
+  If Enabled And Neon_FocusID = ID And nfImeTake(*S, *Text, #True) : changed = #True : EndIf      ; finished as the pointer went elsewhere
   nfEdShown = #False
   focused = nfEditFocus(ID, *S, *Text, over, Neon_Hit(X, Y, W, H), zone, Enabled)
   nfAreaWrap(*S, *Text, *f, room, Wrap)
@@ -270,6 +288,7 @@ Procedure.b NeonF_TextArea(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = "",
   If *S\Top > maxTop : *S\Top = maxTop : EndIf
   If *S\Top < 0 : *S\Top = 0 : EndIf
 
+  nbKeepBegin(X + padX, room)
   If nfEdPlace
     line = *S\Top + Int(Round((Neon_MY - (Y + padY)) / lh, #PB_Round_Down))
     If nfEdExtend And (line < *S\Top Or line >= *S\Top + visLines)
@@ -287,8 +306,13 @@ Procedure.b NeonF_TextArea(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = "",
     EndIf
   EndIf
 
+  nbKeepEnd()
+
   If focused
-    changed = nfEditKeys(*S, *Text, #True, #False)
+    key0 = Neon_KeyCode : was = *S\Caret : wasLine = nfAreaLine(*S) : If nfAccOn : had = *Text\s : EndIf
+    If nfCompText <> "" And *S\Caret <> *S\Anchor : nfEditReplace(*S, *Text, "", 0, #False) : changed = #True : EndIf
+    If nfEditKeys(*S, *Text, #True, #False) : changed = #True : EndIf
+    If nfImeTake(*S, *Text, #True) : changed = #True : EndIf
     If Neon_KeyCode = #PB_Shortcut_Return
       nfEditReplace(*S, *Text, #LF$, 0, #False) : changed = #True : Neon_KeyCode = 0
     EndIf
@@ -319,8 +343,27 @@ Procedure.b NeonF_TextArea(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = "",
         Neon_FocusID = 0 : focused = #False : Neon_KeyCode = 0
     EndSelect
   EndIf
+  If focused And nfAccOn And (key0 Or had <> *Text\s)
+    line = nfAreaLine(*S)
+    If line <> wasLine And (key0 = #PB_Shortcut_Up Or key0 = #PB_Shortcut_Down Or key0 = #PB_Shortcut_PageUp Or key0 = #PB_Shortcut_PageDown)
+      nfAccAnnounce(nfAreaText(*S, line), #True)
+    Else
+      nfAccCaret(key0, had, *Text\s, was, *S\Caret)
+    EndIf
+  EndIf
   If nfEdShown : Neon_CaretMs = ElapsedMilliseconds() : EndIf
   If focused : Neon_CaretDrawn = #True : EndIf
+
+  nfSayInput(Label, Placeholder, X, Y, W - Neon_S(12.0), H, zone, *Text\s, Enabled, NeonF_OverlayBlocksMouse(), #False, #True)
+
+  ; What an input method is putting together stands in the text until it is finished
+  Protected shownNow.String, *Now.String = *Text, caretWas.i = *S\Caret, anchorWas.i = *S\Anchor, compAt.i = -1, compLen.i = 0
+  If focused And nfCompText <> ""
+    compAt = *S\Caret : compLen = Len(nfCompText)
+    shownNow\s = Left(*Text\s, compAt) + nfCompText + Mid(*Text\s, compAt + 1) : *Now = @shownNow
+    nfAreaWrap(*S, *Now, *f, room, Wrap)
+    *S\Caret = compAt + nfCompCaret : *S\Anchor = *S\Caret : *S\Moved = #True
+  EndIf
 
   ; The view goes to the caret when the caret has moved, and stays where it was scrolled to otherwise
   line = nfAreaLine(*S)
@@ -353,7 +396,7 @@ Procedure.b NeonF_TextArea(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = "",
                     nfLerp(*T\OutlineB, *T\PrimaryB, focAnim), alpha)
 
   If Label <> ""
-    Protected lw.f = 0.0 : If *fs : lw = GetGLTextWidth(*fs, Label) : EndIf
+    Protected lw.f = 0.0 : If *fs : lw = Neon_TextWidth(*fs, Label) : EndIf
     NeonF_RoundRect(X + padX - Neon_S(4.0), Y - slh * 0.55, lw + Neon_S(8.0), slh + Neon_S(2.0), Neon_S(3.0),
                     *T\SurfaceLowR, *T\SurfaceLowG, *T\SurfaceLowB, 1.0)
     Neon_Text(*fs, X + padX, Y - slh * 0.5, Label,
@@ -363,32 +406,35 @@ Procedure.b NeonF_TextArea(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = "",
   EndIf
 
   nfScissorPush(X + Neon_S(4.0), Y + Neon_S(4.0), W - Neon_S(18.0), H - Neon_S(8.0))
-  If *Text\s = "" And Placeholder <> ""
+  If *Now\s = "" And Placeholder <> ""
     Neon_Text(*f, X + padX, Y + padY, Placeholder, *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB, 0.65 * alpha)
   EndIf
   Protected li.i, row.s, ly.f, tx.f = X + padX - *S\ScrollX, a.i, b.i, x1.f, x2.f
   nfEditRange(*S, @lo, @hi)
+  nbKeepBegin(X + padX, room)
   For li = *S\Top To *S\Top + visLines
     If li >= *S\LineCount : Break : EndIf
     row = nfAreaText(*S, li)
     ly = Y + padY + (li - *S\Top) * lh
-    a = lo - *S\LineStart(li) : b = hi - *S\LineStart(li)
+    a = lo - *S\LineStart(li) : b = hi - *S\LineStart(li) : x1 = nfAreaOff(*S, *f, li)
     If focused And *f And hi > lo And a <= *S\LineLen(li) And b > 0
-      If a < 0 : a = 0 : EndIf
-      x1 = GetGLTextWidth(*f, Left(row, a)) : x2 = GetGLTextWidth(*f, Left(row, b))
-      If b > *S\LineLen(li) And Not *S\LineSoft(li) : x2 + Neon_S(5.0) : EndIf      ; the line break is selected too
-      If x2 > x1
-        NeonF_RoundRect(tx + x1 - Neon_S(1.0), ly, x2 - x1 + Neon_S(2.0), lh - Neon_S(2.0), Neon_S(3.0),
-                        *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 0.28)
+      nfRowSel(*f, row, a, b, tx + x1, ly, lh - Neon_S(2.0), 0.28)
+      If b > *S\LineLen(li) And Not *S\LineSoft(li)                      ; the line break is selected too
+        x2 = Neon_TextWidth(*f, row) : If nfBaseOf(row) : x2 = -Neon_S(5.0) : EndIf
+        NeonF_RoundRect(tx + x1 + x2, ly, Neon_S(5.0), lh - Neon_S(2.0), 0.0, *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 0.28)
       EndIf
     EndIf
-    Neon_Text(*f, tx, ly, row, *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB, alpha)
+    nfRowDraw(*f, row, tx + x1, ly, *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB, alpha)
+    If compAt >= 0 : nfRowMark(*f, row, compAt - *S\LineStart(li), compAt + compLen - *S\LineStart(li), tx + x1, ly + lh - Neon_S(4.0)) : EndIf
   Next
+  If focused : nfImeAt(tx + cx, Y + padY + (line - *S\Top) * lh, lh) : EndIf
   If focused And Neon_CaretOn() And line >= *S\Top And line < *S\Top + visLines
     NeonF_RoundRect(tx + cx, Y + padY + (line - *S\Top) * lh, Neon_S(1.8), lh - Neon_S(3.0),
                     Neon_S(0.9), *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 1.0)
   EndIf
+  nbKeepEnd()
   nfScissorPop()
+  If compAt >= 0 : *S\Caret = caretWas : *S\Anchor = anchorWas : EndIf
 
   Protected topLine.i = *S\Top
   NeonF_ScrollBarV(ID + 700000, X + W - Neon_S(12.0), Y + Neon_S(6.0), Neon_S(10.0), H - Neon_S(12.0),
@@ -416,6 +462,7 @@ Procedure.b nfSpinIsNumber(Text.s)
 EndProcedure
 
 Procedure.b NeonF_SpinBox(ID.i, X.f, Y.f, W.f, H.f, *Value.Float, MinVal.f = 0.0, MaxVal.f = 100.0, StepVal.f = 1.0, Decimals.i = 0, Label.s = "", Enabled.b = #True)
+  Protected wanted.s = Label
   If Not *Value : ProcedureReturn #False : EndIf
   nfEnsureTheme()
   Protected *T.NeonFTheme = @NeonF_Theme
@@ -427,6 +474,11 @@ Procedure.b NeonF_SpinBox(ID.i, X.f, Y.f, W.f, H.f, *Value.Float, MinVal.f = 0.0
   Protected rad.f = H * 0.5
   Protected alpha.f = 1.0 : If Not Enabled : alpha = 0.38 : EndIf
   Protected changed.b = #False
+  Protected asked.f
+  If Enabled And nfAskedNum(Neon_HotKey(9, ID, 0), @asked)
+    *Value\f = nfClamp(Round(asked * Pow(10.0, Decimals), #PB_Round_Nearest) / Pow(10.0, Decimals), MinVal, MaxVal) : changed = #True
+    If FindMapElement(nfSpinEdit(), Str(ID)) : nfSpinEdit()\s = StrF(*Value\f, Decimals) : EndIf
+  EndIf
 
   NeonF_RoundRect(X, Y, W, H, rad, *T\SurfaceLowR, *T\SurfaceLowG, *T\SurfaceLowB, alpha)
   NeonF_RoundBorder(X, Y, W, H, rad, Neon_S(1.2), *T\OutlineR, *T\OutlineG, *T\OutlineB, 0.85 * alpha)
@@ -440,19 +492,21 @@ Procedure.b NeonF_SpinBox(ID.i, X.f, Y.f, W.f, H.f, *Value.Float, MinVal.f = 0.0
   If editing : *E = @nfSpinEdit() : EndIf
   Protected fx.f = X + btnS + Neon_S(6.0), room.f = nfMax(W - btnS * 2.0 - Neon_S(12.0), 1.0)
   Protected zone.i = Neon_HotKey(9, ID, 0), tx.f = fx
-  If *f : tx = fx + nfMax((room - GetGLTextWidth(*f, *E\s)) * 0.5, 0.0) : EndIf
+  If *f : tx = fx + nfMax((room - Neon_TextWidth(*f, *E\s)) * 0.5, 0.0) : EndIf
   If Enabled And Not NeonF_OverlayBlocksMouse() : nfZone(fx, Y, room, H, zone) : EndIf
   If Enabled And Neon_FocusID = ID And Neon_KeyChar >= 32 And Not Neon_KeyCtrl
     If Neon_KeyChar = ',' : Neon_KeyChar = '.' : EndIf
     If FindString("0123456789.-+", Chr(Neon_KeyChar)) = 0 : Neon_KeyChar = 0 : EndIf
   EndIf
   Protected *S.nfEditState = nfEditFor(ID, *E, 0)
-  Protected done.b = nfEditLine(ID, *S, *E, 0, *f, tx, room, "", Bool(Enabled And nfCanHit(fx, Y, room, H)),
-                                Neon_Hit(fx, Y, room, H), zone, Enabled)
+  Protected overNum.b = Bool(Enabled And nfCanHit(fx, Y, room, H)), inNum.b = Neon_Hit(fx, Y, room, H)
+  nbKeepBegin(fx, room)
+  Protected done.b = nfEditLine(ID, *S, *E, 0, *f, tx, room, "", overNum, inNum, zone, Enabled, #False)
+  nbKeepEnd()
   If nfEdFocused And Not editing
     AddMapElement(nfSpinEdit(), key) : nfSpinEdit()\s = *E\s
     *S\Anchor = 0 : *S\Caret = Len(*E\s) : nfEditDragID = 0
-    nfEdSelX1 = 0.0 : nfEdSelX2 = nfEdTextW : nfEdCaretX = nfEdTextW
+    nfEdLo = 0 : nfEdHi = Len(nfEdText) : nfEdCaretX = nfEdTextW
   ElseIf editing And (done Or Not nfEdFocused)
     typed = Trim(*E\s)
     If Not nfEdEscaped And nfSpinIsNumber(typed)
@@ -465,9 +519,13 @@ Procedure.b NeonF_SpinBox(ID.i, X.f, Y.f, W.f, H.f, *Value.Float, MinVal.f = 0.0
   EndIf
   editing = nfEdFocused
 
+  If Label = "" : Label = nfAccNextName : EndIf
+  nfSay(#NEONF_ROLE_SPINNER, Label, X, Y, W, H, zone, nfSayIf(Bool(Not Enabled), #NEONF_IS_DISABLED)) : nfSayRange(*Value\f, MinVal, MaxVal, StepVal)
+  nfAccNextName = Trim(Label + " " + NeonF_WordDecrease)
   If NeonF_IconButton(X + Neon_S(3.0), Y + Neon_S(3.0), btnS, #NEONF_ICON_MINUS, #False, #NEONF_BTN_TONAL, Bool(Enabled And *Value\f > MinVal))
     *Value\f = nfClamp(*Value\f - StepVal, MinVal, MaxVal) : changed = #True
   EndIf
+  nfAccNextName = Trim(Label + " " + NeonF_WordIncrease)
   If NeonF_IconButton(X + W - btnS - Neon_S(3.0), Y + Neon_S(3.0), btnS, #NEONF_ICON_PLUS, #False, #NEONF_BTN_TONAL, Bool(Enabled And *Value\f < MaxVal))
     *Value\f = nfClamp(*Value\f + StepVal, MinVal, MaxVal) : changed = #True
   EndIf
@@ -479,12 +537,13 @@ Procedure.b NeonF_SpinBox(ID.i, X.f, Y.f, W.f, H.f, *Value.Float, MinVal.f = 0.0
     If editing And FindMapElement(nfSpinEdit(), key) : nfSpinEdit()\s = StrF(*Value\f, Decimals) : EndIf
   EndIf
 
+  Label = wanted
   If Label <> ""
     Neon_Text(*fs, X + Neon_S(6.0), Y - slh - Neon_S(4.0), Label, *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB, alpha)
   EndIf
   If editing
     nfScissorPush(fx - Neon_S(2.0), Y, room + Neon_S(4.0), H)
-    nfEditLineDraw(*S, *f, fx + nfMax((room - nfEdTextW) * 0.5, 0.0), Y + (H - lh) * 0.5, lh, alpha, "", 1.0)
+    nbKeepBegin(fx, room) : nfEditLineDraw(*S, *f, fx + nfMax((room - nfEdTextW) * 0.5, 0.0), Y + (H - lh) * 0.5, lh, alpha, "", 1.0) : nbKeepEnd()
     nfScissorPop()
   Else
     Neon_TextCentre(*f, X + btnS, W - btnS * 2.0, Y + (H - lh) * 0.5, StrF(*Value\f, Decimals),
@@ -529,7 +588,7 @@ Procedure.b NeonF_DatePicker(ID.i, X.f, Y.f, W.f, H.f, *Year.Integer, *Month.Int
     changed = #True
   EndIf
 
-  Protected mName.s = StringField("January|February|March|April|May|June|July|August|September|October|November|December", *Month\i, "|")
+  Protected mName.s = StringField(NeonF_WordMonths, *Month\i, "|")
   Neon_TextCentre(*fb, X + pad + btnS, W - (pad + btnS) * 2.0, Y + Neon_S(10.0) + (btnS - blh) * 0.5,
                   mName + " " + Str(*Year\i), *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
 
@@ -537,11 +596,14 @@ Procedure.b NeonF_DatePicker(ID.i, X.f, Y.f, W.f, H.f, *Year.Integer, *Month.Int
   Protected gridX.f = X + pad, gridW.f = W - pad * 2.0, colW.f = gridW / 7.0
   Protected headY.f = Y + Neon_S(48.0)
   Protected wd.i
+  nfAccHush = #True
   For wd = 0 To 6
-    Neon_TextCentre(*fs, gridX + wd * colW, colW, headY, StringField("Su|Mo|Tu|We|Th|Fr|Sa", wd + 1, "|"),
+    Neon_TextCentre(*fs, gridX + wd * colW, colW, headY, StringField(NeonF_WordWeekdays, wd + 1, "|"),
                     *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
   Next
+  nfAccHush = #False
 
+  nfSayBegin(#NEONF_ROLE_LIST, mName + " " + Str(*Year\i), gridX, headY, gridW, Y + H - headY)
   ; Day cells (6 rows)
   Protected startDow.i = nfDayOfWeek(*Year\i, *Month\i, 1)
   Protected gridY.f = headY + slh + Neon_S(8.0)
@@ -563,6 +625,7 @@ Procedure.b NeonF_DatePicker(ID.i, X.f, Y.f, W.f, H.f, *Year.Integer, *Month.Int
       *Day\i = d : isSel = #True : changed = #True
     EndIf
 
+    nfSay(#NEONF_ROLE_LISTITEM, Str(d) + " " + mName + " " + Str(*Year\i), gridX + col * colW, gridY + row * cellH, colW, cellH, Neon_HotKey(47, ID, d), nfSayIf(isSel, #NEONF_IS_SELECTED))
     If isSel
       NeonF_Circle(cx, cy, circR, *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 1.0)
       Neon_TextCentre(*fs, cx - circR, circR * 2.0, cy - slh * 0.5, Str(d), *T\OnPrimaryR, *T\OnPrimaryG, *T\OnPrimaryB)
@@ -571,6 +634,7 @@ Procedure.b NeonF_DatePicker(ID.i, X.f, Y.f, W.f, H.f, *Year.Integer, *Month.Int
       Neon_TextCentre(*fs, cx - circR, circR * 2.0, cy - slh * 0.5, Str(d), *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
     EndIf
   Next
+  nfSayEnd()
   ProcedureReturn changed
 EndProcedure
 
@@ -597,6 +661,11 @@ Procedure.b NeonF_TimePicker(ID.i, X.f, Y.f, W.f, H.f, *Hour.Integer, *Minute.In
   Protected blh.f = Neon_S(18.0) : If *fb : blh = *fb\LineHeight : EndIf
   Protected slh.f = Neon_S(14.0) : If *fs : slh = *fs\LineHeight : EndIf
 
+  Protected asked.f
+  If nfAskedNum(Neon_HotKey(61, ID, 0), @asked) : *Hour\i = nfClamp(asked, 0.0, 23.0) : changed = #True : EndIf
+  If nfAskedNum(Neon_HotKey(61, ID, 1), @asked) : *Minute\i = nfClamp(asked, 0.0, 59.0) : changed = #True : EndIf
+  nfAccHush = #True                    ; its two numbers say it all
+  nbKeepBegin(X, W)                    ; hours before minutes, and the dial clockwise, in every language
   ; Digital pills at top
   Protected isPM.b = Bool(*Hour\i >= 12)
   Protected dispH.i = *Hour\i
@@ -614,6 +683,8 @@ Procedure.b NeonF_TimePicker(ID.i, X.f, Y.f, W.f, H.f, *Hour.Integer, *Minute.In
     nfZone(startX, topY, pillW, pillH, Neon_HotKey(61, ID, 0))
     nfZone(startX + pillW + Neon_S(18.0), topY, pillW, pillH, Neon_HotKey(61, ID, 1))
   EndIf
+  nfSay(#NEONF_ROLE_SPINNER, StringField(NeonF_WordTime, 1, "|"), startX, topY, pillW, pillH, Neon_HotKey(61, ID, 0), nfSayIf(Bool(mode = 0), #NEONF_IS_SELECTED)) : nfSayRange(*Hour\i, 0.0, 23.0, 1.0)
+  nfSay(#NEONF_ROLE_SPINNER, StringField(NeonF_WordTime, 2, "|"), startX + pillW + Neon_S(18.0), topY, pillW, pillH, Neon_HotKey(61, ID, 1), nfSayIf(Bool(mode = 1), #NEONF_IS_SELECTED)) : nfSayRange(*Minute\i, 0.0, 59.0, 1.0)
   If nfCanHit(startX, topY, pillW, pillH) And Neon_MouseClicked : mode = 0 : nfTimeMode(key) = 0 : EndIf
   If mode = 0
     NeonF_RoundRect(startX, topY, pillW, pillH, Neon_S(10.0), *T\PrimaryContR, *T\PrimaryContG, *T\PrimaryContB, 1.0)
@@ -645,6 +716,8 @@ Procedure.b NeonF_TimePicker(ID.i, X.f, Y.f, W.f, H.f, *Hour.Integer, *Minute.In
     EndIf
     If nfCanHit(apX, topY, apW, halfH) And Neon_MouseClicked And isPM : *Hour\i - 12 : isPM = #False : changed = #True : EndIf
     If nfCanHit(apX, topY + halfH, apW, halfH) And Neon_MouseClicked And Not isPM : *Hour\i + 12 : isPM = #True : changed = #True : EndIf
+    nfSay(#NEONF_ROLE_RADIO, StringField(NeonF_WordAmPm, 1, "|"), apX, topY, apW, halfH, Neon_HotKey(61, ID, 2), nfSayIf(Bool(Not isPM), #NEONF_IS_SELECTED))
+    nfSay(#NEONF_ROLE_RADIO, StringField(NeonF_WordAmPm, 2, "|"), apX, topY + halfH, apW, halfH, Neon_HotKey(61, ID, 3), nfSayIf(isPM, #NEONF_IS_SELECTED))
     NeonF_RoundRect4(apX, topY, apW, halfH, Neon_S(8.0), Neon_S(8.0), 0.0, 0.0,
                      nfLerp(*T\SurfaceHighR, *T\TertiaryR, Bool(Not isPM)),
                      nfLerp(*T\SurfaceHighG, *T\TertiaryG, Bool(Not isPM)),
@@ -653,11 +726,11 @@ Procedure.b NeonF_TimePicker(ID.i, X.f, Y.f, W.f, H.f, *Hour.Integer, *Minute.In
                      nfLerp(*T\SurfaceHighR, *T\TertiaryR, Bool(isPM)),
                      nfLerp(*T\SurfaceHighG, *T\TertiaryG, Bool(isPM)),
                      nfLerp(*T\SurfaceHighB, *T\TertiaryB, Bool(isPM)), 1.0)
-    Neon_TextCentre(*fs, apX, apW, topY + (halfH - slh) * 0.5, "AM",
+    Neon_TextCentre(*fs, apX, apW, topY + (halfH - slh) * 0.5, StringField(NeonF_WordAmPm, 1, "|"),
                     nfLerp(*T\OnSurfaceR, *T\OnTertiaryR, Bool(Not isPM)),
                     nfLerp(*T\OnSurfaceG, *T\OnTertiaryG, Bool(Not isPM)),
                     nfLerp(*T\OnSurfaceB, *T\OnTertiaryB, Bool(Not isPM)))
-    Neon_TextCentre(*fs, apX, apW, topY + halfH + (halfH - slh) * 0.5, "PM",
+    Neon_TextCentre(*fs, apX, apW, topY + halfH + (halfH - slh) * 0.5, StringField(NeonF_WordAmPm, 2, "|"),
                     nfLerp(*T\OnSurfaceR, *T\OnTertiaryR, Bool(isPM)),
                     nfLerp(*T\OnSurfaceG, *T\OnTertiaryG, Bool(isPM)),
                     nfLerp(*T\OnSurfaceB, *T\OnTertiaryB, Bool(isPM)))
@@ -666,7 +739,7 @@ Procedure.b NeonF_TimePicker(ID.i, X.f, Y.f, W.f, H.f, *Hour.Integer, *Minute.In
   ; Circular clock dial
   Protected dialTop.f = topY + pillH + Neon_S(14.0)
   Protected dialR.f = nfMin((W - Neon_S(32.0)) * 0.5, (Y + H - Neon_S(14.0) - dialTop) * 0.5)
-  If dialR < Neon_S(36.0) : ProcedureReturn changed : EndIf
+  If dialR < Neon_S(36.0) : nbKeepEnd() : nfAccHush = #False : ProcedureReturn changed : EndIf
   Protected dcx.f = X + W * 0.5, dcy.f = dialTop + dialR
 
   NeonF_Circle(dcx, dcy, dialR, *T\SurfaceHighestR, *T\SurfaceHighestG, *T\SurfaceHighestB, 1.0)
@@ -738,6 +811,7 @@ Procedure.b NeonF_TimePicker(ID.i, X.f, Y.f, W.f, H.f, *Hour.Integer, *Minute.In
       Neon_TextCentre(*fs, lx - Neon_S(14.0), Neon_S(28.0), ly - slh * 0.5, lStr, *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
     EndIf
   Next
+  nbKeepEnd() : nfAccHush = #False
   ProcedureReturn changed
 EndProcedure
 
@@ -777,6 +851,11 @@ Procedure.b NeonF_ColorPicker(ID.i, X.f, Y.f, W.f, H.f, *R.Float, *G.Float, *B.F
     If *A : nfZone(svX, alpY, svW, barH, Neon_HotKey(49, ID, 3)) : EndIf
   EndIf
 
+  Protected asked.f
+  If nfAskedNum(Neon_HotKey(49, ID, 2), @asked)
+    hVal = nfClamp(asked / 360.0, 0.0, 0.9999) : nfCpHue(key) = hVal : nfHsvToRgb(hVal, sVal, vVal, *R, *G, *B) : changed = #True
+  EndIf
+  If *A And nfAskedNum(Neon_HotKey(49, ID, 3), @asked) : *A\f = nfClamp(asked / 100.0, 0.0, 1.0) : changed = #True : EndIf
   If Neon_NavOn And Not NeonF_OverlayBlocksMouse()
     ; by key or pad: Left / Right along the part with the focus, Up / Down for the square's brightness
     Protected navX.f = 0.0, navY.f = 0.0
@@ -819,6 +898,10 @@ Procedure.b NeonF_ColorPicker(ID.i, X.f, Y.f, W.f, H.f, *R.Float, *G.Float, *B.F
       *A\f = nfClamp((Neon_MX - svX) / svW, 0.0, 1.0) : changed = #True
     EndIf
   EndIf
+
+  nfSay(#NEONF_ROLE_SLIDER, StringField(NeonF_WordColourParts, 1, "|"), svX, svY, svW, svH, Neon_HotKey(49, ID, 1), #NEONF_IS_READONLY, Str(Int(sVal * 100.0 + 0.5)) + "%, " + Str(Int(vVal * 100.0 + 0.5)) + "%")
+  nfSay(#NEONF_ROLE_SLIDER, StringField(NeonF_WordColourParts, 2, "|"), svX, hueY, svW, barH, Neon_HotKey(49, ID, 2)) : nfSayRange(Int(hVal * 360.0 + 0.5), 0.0, 360.0, 7.0)
+  If *A : nfSay(#NEONF_ROLE_SLIDER, StringField(NeonF_WordColourParts, 3, "|"), svX, alpY, svW, barH, Neon_HotKey(49, ID, 3)) : nfSayRange(Int(*A\f * 100.0 + 0.5), 0.0, 100.0, 2.0) : EndIf
 
   ; 1. Smooth GPU SV square
   nfDrawHsvQuad(svX, svY, svW, svH, Neon_S(10.0), hVal, 0.0)
@@ -891,6 +974,7 @@ Procedure.b NeonF_ExpansionBegin(ID.i, X.f, Y.f, W.f, Title.s, *Expanded.Integer
     If *Expanded\i : *Expanded\i = 0 : Else : *Expanded\i = 1 : EndIf
   EndIf
 
+  nfSay(#NEONF_ROLE_BUTTON, nfSayJoin(Title, Subtitle), X, Y, W, headH, Neon_HotKey(50, ID, 0), #NEONF_IS_EXPANDABLE | nfSayIf(*Expanded\i, #NEONF_IS_EXPANDED))
   Protected *f.GLFont = *Neon_FontUI
   Protected *fs.GLFont = *Neon_FontSmall : If Not *fs : *fs = *f : EndIf
   Protected lh.f = Neon_S(16.0) : If *f : lh = *f\LineHeight : EndIf
@@ -983,6 +1067,7 @@ Procedure.b NeonF_TableBegin(ID.i, X.f, Y.f, W.f, H.f, Columns.s, *SortCol.Integ
   nfTblColX(count) = sum
   For ci = 0 To count : nfTblColX(ci) = X + innerW * nfTblColX(ci) / sum : Next
 
+  nfSayBegin(#NEONF_ROLE_TABLE, "", X, Y, W, H)
   For ci = 0 To count - 1
     cx = nfTblColX(ci) : colW = nfTblColX(ci + 1) - cx
     title = StringField(Columns, ci + 1, "|")
@@ -999,6 +1084,10 @@ Procedure.b NeonF_TableBegin(ID.i, X.f, Y.f, W.f, H.f, Columns.s, *SortCol.Integ
       sortChanged = #True
     EndIf
     Protected isSorted.b = Bool(*SortCol And *SortCol\i = ci)
+    If nfAccOn
+      nfSay(#NEONF_ROLE_HEADER, title, cx, Y, colW, nfTblHeadH, Neon_HotKey(51, ID, ci) * Bool(*SortCol <> 0))
+      If isSorted And *SortAsc : nfSayMore(StringField(NeonF_WordSorted, 1 + Bool(*SortAsc\i <> 0), "|")) : EndIf
+    EndIf
     Protected tr.f = *T\OnSurfaceVarR, tg.f = *T\OnSurfaceVarG, tb.f = *T\OnSurfaceVarB
     If isSorted : tr = *T\PrimaryR : tg = *T\PrimaryG : tb = *T\PrimaryB : EndIf
     Neon_Text(*fb, cx + Neon_S(12.0), Y + (nfTblHeadH - blh) * 0.5,
@@ -1024,6 +1113,10 @@ Procedure.b NeonF_TableRow(Cells.s, Selected.b = #False)
   Protected bodyH.f = nfTblH - nfTblHeadH - Neon_S(4.0)
   Protected ry.f = bodyY + (idx - nfTblTop) * nfTblRowH
   Protected vis.i = nfMax(Int(bodyH / nfTblRowH), 1)
+  If nfAccOn And idx >= nfTblFirst - 1 And idx <= nfTblFirst + vis
+    nfSay(#NEONF_ROLE_ROW, ReplaceString(Cells, "|", ", "), nfTblX, ry, nfTblW - Neon_S(14.0), nfTblRowH, Neon_HotKey(52, nfTblID, idx), nfSayIf(Selected, #NEONF_IS_SELECTED))
+    If nfTblLazy >= 0 : nfSayPlace(idx + 1, nfTblLazy) : Else : nfSayPlace(idx + 1, nfTableCount(Str(nfTblID))) : EndIf
+  EndIf
   If nfTblLazy < 0 And (idx = nfTblFirst - 1 Or idx = nfTblFirst + vis)
     nfHideRow(nfTblX, ry, nfTblW - Neon_S(14.0), nfTblRowH, Neon_HotKey(52, nfTblID, idx), "table" + Str(nfTblID),
               *nfTblTopPtr, nfTblFirst + Bool(idx > nfTblFirst) * 2 - 1)
@@ -1066,6 +1159,7 @@ EndProcedure
 Procedure NeonF_TableEnd()
   If Not nfTblInside : ProcedureReturn : EndIf
   nfScissorPop()
+  nfSayEnd()
   If nfTblLazy >= 0 : nfTblRow = nfTblLazy : nfTblLazy = -1 : EndIf
   nfTableCount(Str(nfTblID)) = nfTblRow
   Protected bodyY.f = nfTblY + nfTblHeadH

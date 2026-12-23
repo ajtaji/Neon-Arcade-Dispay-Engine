@@ -423,6 +423,7 @@ Procedure NeonF_FieldDecorate(X.f, Y.f, W.f, H.f, HelperText.s = "", ErrorText.s
   If msg <> ""
     Neon_Text(*fs, X + Neon_S(12.0), capY, Neon_FitText(*fs, msg, W - Neon_S(64.0)), mr, mg, mb)
   EndIf
+  If ErrorText <> "" : nfSayHelp(ErrorText) : ElseIf HelperText <> "" : nfSayHelp(HelperText) : EndIf
   If MaxLen > 0 And CurLen >= 0
     Neon_TextRight(*fs, X + W - Neon_S(10.0), capY, Str(CurLen) + "/" + Str(MaxLen), mr, mg, mb)
   EndIf
@@ -436,7 +437,7 @@ Procedure.b NeonF_ValidatedField(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s
     ; the error border has just been drawn through the label that sits on it: the label again, over it
     Protected *fs.GLFont = *Neon_FontSmall : If Not *fs : *fs = *Neon_FontUI : EndIf
     If *fs
-      NeonF_RoundRect(X + Neon_S(10.0), Y - *fs\LineHeight * 0.55, GetGLTextWidth(*fs, Label) + Neon_S(8.0), *fs\LineHeight + Neon_S(2.0),
+      NeonF_RoundRect(X + Neon_S(10.0), Y - *fs\LineHeight * 0.55, Neon_TextWidth(*fs, Label) + Neon_S(8.0), *fs\LineHeight + Neon_S(2.0),
                       Neon_S(3.0), NeonF_Theme\SurfaceLowR, NeonF_Theme\SurfaceLowG, NeonF_Theme\SurfaceLowB, 1.0)
       Neon_Text(*fs, X + Neon_S(14.0), Y - *fs\LineHeight * 0.5, Label, NeonF_Theme\ErrorR, NeonF_Theme\ErrorG, NeonF_Theme\ErrorB)
     EndIf
@@ -467,6 +468,7 @@ Procedure.b NeonF_SwitchTile(ID.i, X.f, Y.f, W.f, H.f, Title.s, *State.Integer, 
     NeonF_RippleTrigger(keyStr, Neon_MX, Neon_MY, Sqr(W * W + H * H) * 0.65)
   EndIf
 
+  nfSay(#NEONF_ROLE_CHECK, nfSayJoin(Title, Subtitle), X, Y, W, H, hotKey, nfSayIf(Bool(Not Enabled), #NEONF_IS_DISABLED) | nfSayIf(*State\i, #NEONF_IS_CHECKED))
   If DrawSurface
     NeonF_RoundRect(X, Y, W, H, rad, *T\SurfaceLowR, *T\SurfaceLowG, *T\SurfaceLowB, 1.0)
     NeonF_RoundBorder(X, Y, W, H, rad, Neon_S(1.0), *T\OutlineVarR, *T\OutlineVarG, *T\OutlineVarB, 0.45)
@@ -680,6 +682,7 @@ Procedure NeonF_TreeBegin(ID.i, X.f, Y.f, W.f, H.f, RowH.f, *Top.Integer, CardSt
   nfTreeTop = nfSmoothTop(scrollKey, *Top\i)
 
   NeonF_Card(X, Y, W, H, "", CardStyle, 1.5, Neon_S(NeonF_Theme\RadiusMedium))
+  nfSayBegin(#NEONF_ROLE_TREE, "", X, Y, W, H)
   nfScissorPush(X + pad, Y + pad, W - Neon_S(14.0) - pad, innerH)
 EndProcedure
 
@@ -690,6 +693,14 @@ Procedure.b NeonF_TreeNode(Label.s, Depth.i, HasChildren.b, *Expanded.Integer = 
   Protected pad.f = Neon_S(6.0), innerY.f = nfTreeY + pad, innerH.f = nfTreeH - pad * 2.0
   Protected ry.f = innerY + (idx - nfTreeTop) * nfTreeRowH
   Protected vis.i = nfMax(Int(innerH / nfTreeRowH), 1), firstRow.i = *nfTreeTopPtr\i
+  Protected asked.f
+  If HasChildren And *Expanded : If nfAskedNum(Neon_HotKey(53, nfTreeID, idx), @asked) : *Expanded\i = Bool(asked <> 0.0) : EndIf : EndIf
+  If nfAccOn And idx >= firstRow - 1 And idx <= firstRow + vis
+    Protected how.i = nfSayIf(Selected, #NEONF_IS_SELECTED)
+    If HasChildren And *Expanded : how | #NEONF_IS_EXPANDABLE | nfSayIf(*Expanded\i, #NEONF_IS_EXPANDED) : EndIf
+    nfSay(#NEONF_ROLE_TREEITEM, Label, nfTreeX + pad, ry, nfTreeW - pad * 2.0 - Neon_S(12.0), nfTreeRowH, Neon_HotKey(53, nfTreeID, idx), how)
+    nfSayMore("", Depth + 1)
+  EndIf
   If idx = firstRow - 1 Or idx = firstRow + vis
     nfHideRow(nfTreeX + pad, ry, nfTreeW - pad * 2.0 - Neon_S(12.0), nfTreeRowH, Neon_HotKey(53, nfTreeID, idx), "tree" + Str(nfTreeID),
               *nfTreeTopPtr, firstRow + Bool(idx > firstRow) * 2 - 1)
@@ -749,6 +760,7 @@ EndProcedure
 Procedure NeonF_TreeEnd()
   If Not nfTreeInside : ProcedureReturn : EndIf
   nfScissorPop()
+  nfSayEnd()
   nfTreeCount(Str(nfTreeID)) = nfTreeRow
   Protected pad.f = Neon_S(6.0), vis.i = nfMax(Int((nfTreeH - pad * 2.0) / nfTreeRowH), 1)
   NeonF_ScrollBarV(nfTreeID + 680000, nfTreeX + nfTreeW - Neon_S(12.0), nfTreeY + pad,
@@ -778,6 +790,10 @@ Procedure.b NeonF_SplitView(ID.i, X.f, Y.f, W.f, H.f, *Ratio.Float, Vertical.b =
 
   Protected over.b = nfCanHit(bx, by, bw, bh)
   If Not NeonF_OverlayBlocksMouse() : nfZone(bx, by, bw, bh, Neon_HotKey(54, ID, Bool(Vertical))) : EndIf
+  Protected asked.f
+  If nfAskedNum(Neon_HotKey(54, ID, Bool(Vertical)), @asked) : *Ratio\f = nfClamp(asked / 100.0, MinRatio, MaxRatio) : changed = #True : EndIf
+  nfSay(#NEONF_ROLE_SLIDER, NeonF_WordDivider, bx, by, bw, bh, Neon_HotKey(54, ID, Bool(Vertical)))
+  nfSayRange(Int(*Ratio\f * 100.0 + 0.5), MinRatio * 100.0, MaxRatio * 100.0, 2.0)
   If over And Neon_NavOn                 ; by key or pad: the arrows move the bar
     Protected navStep.f = 0.0
     Select Neon_KeyCode
@@ -872,6 +888,7 @@ Procedure NeonF_ReorderBegin(ID.i, X.f, Y.f, W.f, H.f, RowH.f, Count.i)
   EndIf
   nfReoOffset = nfClamp(nfReoOffset, 0.0, maxScr)
   nfReoScroll(key) = nfReoOffset
+  nfSayBegin(#NEONF_ROLE_LIST, "", X, Y, W, H)
   nfScissorPush(X, Y + Neon_S(2.0), W, H - Neon_S(4.0))
   If nfViewDepth < 8
     nfViewStack(nfViewDepth)\Key = key : nfViewStack(nfViewDepth)\Kind = 2
@@ -892,6 +909,7 @@ Procedure.b NeonF_ReorderItem(Index.i, Label.s, Subtitle.s = "", *FromIdx.Intege
   Protected reordered.b = #False, zone.i = Neon_HotKey(59, nfReoID, Index), newOff.f
 
   If Not NeonF_OverlayBlocksMouse() : nfZone(rx, ry, rw, nfReoRowH, zone) : EndIf
+  nfSay(#NEONF_ROLE_LISTITEM, nfSayJoin(Label, Subtitle), rx, ry, rw, nfReoRowH, zone, nfSayIf(Bool(nfReoGrabID = nfReoID And nfReoGrabIdx = Index), #NEONF_IS_SELECTED)) : nfSayPlace(Index + 1, nfReoCount)
   If visible And nfCanHit(rx, ry, rw, nfReoRowH) And Neon_MouseClicked And Neon_MY >= nfReoY And Neon_MY < nfReoY + nfReoH
     If Neon_NavOn
       If Neon_NavID = zone
@@ -920,6 +938,7 @@ Procedure.b NeonF_ReorderItem(Index.i, Label.s, Subtitle.s = "", *FromIdx.Intege
     EndIf
   EndIf
   If nfReoGrabTo >= 0 And nfReoGrabIdx = Index
+    nfAccAnnounce(Label + ", " + Str(nfReoGrabTo + 1) + " / " + Str(nfReoCount), #True)
     If *FromIdx : *FromIdx\i = Index : EndIf
     If *ToIdx : *ToIdx\i = nfReoGrabTo : EndIf
     reordered = #True
@@ -984,6 +1003,7 @@ Procedure NeonF_ReorderEnd()
   EndIf
   nfScrollSeen("reorder" + Str(nfReoID), nfReoX, nfReoY, nfReoW, nfReoH, nfReoBar)
   nfReoInside = #False
+  nfSayEnd()
 EndProcedure
 
 ; ----------------------------------------------------------------------------
@@ -999,12 +1019,14 @@ Procedure.b NeonF_DismissibleRow(ID.i, X.f, Y.f, W.f, H.f, Label.s, Subtitle.s =
   ; By a key or a pad: a press shows the action, a second one (or Delete) does it, leaving the row hides it
   Protected over.b = nfCanHit(X, Y, W, H), rest.f = 0.0
   If Not NeonF_OverlayBlocksMouse() : nfZone(X, Y, W, H, Neon_HotKey(60, ID, 0)) : EndIf
+  nfAccNextHelp = ActionLabel
+  nfSay(#NEONF_ROLE_LISTITEM, nfSayJoin(Label, Subtitle), X, Y, W, H, Neon_HotKey(60, ID, 0), nfSayIf(Bool(nfDisShown And nfDisShownID = ID), #NEONF_IS_SELECTED))
   If nfDisShown And nfDisShownID = ID And Not (Neon_NavOn And over) : nfDisShown = #False : EndIf
   If Neon_NavOn And over
     If Neon_KeyCode = #PB_Shortcut_Delete And Neon_FocusID = 0
       dismissed = #True : Neon_KeyCode = 0
     ElseIf Neon_MouseClicked
-      If nfDisShown And nfDisShownID = ID : dismissed = #True : Else : nfDisShown = #True : nfDisShownID = ID : EndIf
+      If nfDisShown And nfDisShownID = ID : dismissed = #True : Else : nfDisShown = #True : nfDisShownID = ID : nfAccAnnounce(ActionLabel, #True) : EndIf
     EndIf
     If dismissed : nfDisShown = #False : nfDisOffset(key) = 0.0 : offX = 0.0 : EndIf
   ElseIf nfDisDragID = 0 And over And Neon_MouseClicked
@@ -1091,12 +1113,14 @@ Procedure.b NeonF_RatingBar(ID.i, X.f, Y.f, StarSize.f, *Rating.Float, MaxStars.
   Protected gap.f = Neon_S(6.0), changed.b = #False
   Protected i.i, sx.f, over.b, preview.f = *Rating\f
 
+  nfSayBegin(#NEONF_ROLE_GROUP, "", X, Y, MaxStars * (StarSize + gap) - gap, StarSize) : nfSayMore(StrF(*Rating\f, Bool(*Rating\f <> Int(*Rating\f))) + " / " + Str(MaxStars))
   For i = 0 To MaxStars - 1
     sx = X + i * (StarSize + gap)
     over = Bool(Enabled And nfCanHit(sx, Y, StarSize + gap * 0.5, StarSize))
     If Enabled And Not NeonF_OverlayBlocksMouse()
       nfZone(sx, Y, StarSize, StarSize, Neon_HotKey(55, ID, i))
     EndIf
+    nfSay(#NEONF_ROLE_RADIO, Str(i + 1) + " / " + Str(MaxStars), sx, Y, StarSize, StarSize, Neon_HotKey(55, ID, i), nfSayIf(Bool(Not Enabled), #NEONF_IS_DISABLED) | nfSayIf(Bool(Int(*Rating\f + 0.5) = i + 1), #NEONF_IS_SELECTED))
     If over
       Protected localFrac.f = (Neon_MX - sx) / nfMax(StarSize, 1.0)
       If AllowHalf And localFrac < 0.5 : preview = i + 0.5 : Else : preview = i + 1.0 : EndIf
@@ -1105,6 +1129,7 @@ Procedure.b NeonF_RatingBar(ID.i, X.f, Y.f, StarSize.f, *Rating.Float, MaxStars.
       EndIf
     EndIf
   Next
+  nfSayEnd()
 
   For i = 0 To MaxStars - 1
     sx = X + i * (StarSize + gap)
@@ -1132,7 +1157,13 @@ Procedure.b NeonF_ComboBox(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Options.s, La
   Protected isOpen.b = Bool(nfCombo\Open And nfCombo\ID = ID), openAll.b = #False
   If Not isOpen And Neon_FocusID = ID And Neon_KeyCode = #PB_Shortcut_Down : openAll = #True : Neon_KeyCode = 0 : EndIf
 
+  Protected asked.f
+  If nfAskedNum(Neon_HotKey(9, ID, 0), @asked)                 ; opened or shut from outside
+    If asked = 0.0 : nfCombo\Open = Bool(nfCombo\Open And Not isOpen) : isOpen = #False : ElseIf Not isOpen : openAll = #True : Neon_FocusID = ID : EndIf
+  EndIf
+  nfAccAsCombo = 1 + isOpen
   Protected submitted.b = NeonF_TextField(ID, X, Y, W, H, *Text, Label, Placeholder, #NEONF_FIELD_OUTLINED, *CaretPos)
+  nfAccAsCombo = 0
   Protected typed.b = nfEdChanged
   If submitted And isOpen : nfCombo\Open = #False : isOpen = #False : EndIf
 
@@ -1171,6 +1202,7 @@ Procedure NeonF_FocusHalo(Radius.f = -1.0)
 EndProcedure
 
 Declare NeonF_BeginNav(Action.i, Dt.f, KeyChar.i = 0)
+Declare.b nfAskGo(Dt.f)
 
 ; Call after Neon_ChromeBeginFrame (and after setting Neon_KeyCtrl): Tab and Shift+Tab move the focus, Return and
 ; Space press what has it, and it stays until the mouse is moved or pressed. A text input reached by Tab takes the
@@ -1181,6 +1213,7 @@ Procedure NeonF_KeyboardNav(Dt.f)
   Protected ctrl.b = Neon_KeyCtrl, wheel.i = Neon_Wheel, released.b = Neon_MouseReleased
   If nfKbdOn And (Neon_MouseDown Or Abs(Neon_MX - nfKbdMX) > 1.0 Or Abs(Neon_MY - nfKbdMY) > 1.0) : nfKbdOn = #False : EndIf
   nfKbdMX = Neon_MX : nfKbdMY = Neon_MY
+  If nfAskGo(Dt) : ProcedureReturn : EndIf           ; a screen reader has pressed something, or moved the focus
 
   If code = #PB_Shortcut_Tab And Not ctrl And Not Neon_MouseDown
     act = #NEON_NAV_NEXT : If nfShift() : act = #NEON_NAV_PREV : EndIf

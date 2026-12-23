@@ -244,6 +244,9 @@ Structure GLFont
   Evictions.i       ; pages recycled since creation
 
   Block.i[#GLF_BLOCKS]
+
+  EastFont.i[3]     ; the faces for Han, Hangul and kana this one has not (Windows); -1 = there is none
+  EastShift.i[3]    ; and how much lower they stand to share its baseline
 EndStructure
 
 ; --- Global State ---
@@ -1120,6 +1123,72 @@ EndProcedure
 ; Rasterise one codepoint into the atlas. This is the cache MISS path; it is
 ; allowed to be slow, and everything above exists so that it is rare.
 ; ----------------------------------------------------------------------------
+CompilerIf #PB_Compiler_OS = #PB_OS_Windows
+; Chinese, Japanese and Korean on Windows. A face such as Segoe UI has none of their characters, and GDI then lends it
+; bitmaps made for the screens of long ago, without smooth edges. The system's own modern faces are taken in their place.
+; Han characters look different in Japan, China, Taiwan and Korea: the system's language decides, or GL_HanFace names a
+; face, set before the first text is drawn.
+Global GL_HanFace.s = ""
+
+Import "gdi32.lib"
+  GLF_GlyphIndices(dc.i, *text, count.l, *out, flags.l) As "GetGlyphIndicesW"
+EndImport
+Import "kernel32.lib"
+  GLF_UiLanguage() As "GetUserDefaultUILanguage"
+EndImport
+
+Procedure.b GLF_FaceHas(font.i, cp.i)
+  Protected dc.i = GetDC_(0), was.i, s.s = Chr(cp), n.w = -1
+  If dc
+    was = SelectObject_(dc, FontID(font))
+    GLF_GlyphIndices(dc, @s, 1, @n, 1)                 ; GGI_MARK_NONEXISTING_GLYPHS
+    SelectObject_(dc, was) : ReleaseDC_(0, dc)
+  EndIf
+  ProcedureReturn Bool(n <> -1)
+EndProcedure
+
+Procedure.i GLF_FaceAscent(font.i)
+  Protected dc.i = GetDC_(0), was.i, tm.TEXTMETRIC
+  If dc : was = SelectObject_(dc, FontID(font)) : GetTextMetrics_(dc, @tm) : SelectObject_(dc, was) : ReleaseDC_(0, dc) : EndIf
+  ProcedureReturn tm\tmAscent
+EndProcedure
+
+; Which of the three faces draws this character: 0 Han, 1 Hangul, 2 kana; -1 = the font itself
+Procedure.i GLF_East(*f.GLFont, cp.i)
+  Protected kind.i = -1, name.s, lang.i
+  If cp < $1100 Or cp > $FFFF Or *f\FixedAdvance > 0.0 : ProcedureReturn -1 : EndIf
+  If (cp <= $11FF) Or (cp >= $3130 And cp <= $318F) Or (cp >= $A960 And cp <= $A97F) Or (cp >= $AC00 And cp <= $D7FF) : kind = 1
+  ElseIf (cp >= $3040 And cp <= $30FF) Or (cp >= $31F0 And cp <= $31FF) Or (cp >= $FF65 And cp <= $FF9F) : kind = 2
+  ElseIf (cp >= $2E80 And cp <= $9FFF) Or (cp >= $F900 And cp <= $FAFF) Or (cp >= $FE30 And cp <= $FE4F) Or (cp >= $FF00 And cp <= $FFEF) : kind = 0
+  EndIf
+  If kind < 0 : ProcedureReturn -1 : EndIf
+  If *f\EastFont[kind] = 0
+    lang = GLF_UiLanguage() & $FFFF
+    Select kind
+      Case 1 : name = "Malgun Gothic"
+      Case 2 : name = "Yu Gothic UI"
+      Default
+        name = GL_HanFace
+        If name = ""
+          Select lang & $3FF
+            Case $11 : name = "Yu Gothic UI"
+            Case $12 : name = "Malgun Gothic"
+            Default  : name = "Microsoft YaHei UI" : If lang = $404 Or lang = $C04 Or lang = $1404 : name = "Microsoft JhengHei UI" : EndIf
+          EndSelect
+        EndIf
+    EndSelect
+    *f\EastFont[kind] = LoadFont(#PB_Any, name, *f\BaseSize, *f\Style)
+    If *f\EastFont[kind] = 0
+      *f\EastFont[kind] = -1
+    Else
+      *f\EastShift[kind] = GLF_FaceAscent(*f\PBFont) - GLF_FaceAscent(*f\EastFont[kind])
+    EndIf
+  EndIf
+  If *f\EastFont[kind] = -1 Or GLF_FaceHas(*f\PBFont, cp) Or Not GLF_FaceHas(*f\EastFont[kind], cp) : ProcedureReturn -1 : EndIf
+  ProcedureReturn kind
+EndProcedure
+CompilerEndIf
+
 Procedure GLF_Rasterise(*f.GLFont, cp.i, *g.GLGlyph)
   *f\Misses + 1
 
@@ -1137,15 +1206,21 @@ Procedure GLF_Rasterise(*f.GLFont, cp.i, *g.GLGlyph)
   Protected adv.f, w.i, h.i, ink.i = 0
   Protected img.i, *buf, px.i, py.i, page.i
 
+  Protected face.i = *f\PBFont, shift.i = 0, kind.i = -1
+  CompilerIf #PB_Compiler_OS = #PB_OS_Windows
+    If face : kind = GLF_East(*f, cp) : EndIf
+    If kind >= 0 : face = *f\EastFont[kind] : shift = *f\EastShift[kind] : EndIf
+  CompilerEndIf
+
   ; --- measure ------------------------------------------------------------
   img = GLF_EnsureScratch(64, 64)
   If img = 0 Or *f\PBFont = 0
     *g\State = #GLF_BLANK : *g\Advance = 0.0 : ProcedureReturn
   EndIf
   If StartDrawing(ImageOutput(img))
-    DrawingFont(FontID(*f\PBFont))
+    DrawingFont(FontID(face))
     w = TextWidth(s)
-    h = TextHeight(s)
+    h = TextHeight(s) + shift
     StopDrawing()
   EndIf
 
@@ -1168,8 +1243,8 @@ Procedure GLF_Rasterise(*f.GLFont, cp.i, *g.GLGlyph)
         DrawingMode(#PB_2DDrawing_AllChannels)
         Box(0, 0, w, h, RGBA(0, 0, 0, 0))
         DrawingMode(#PB_2DDrawing_AlphaBlend | #PB_2DDrawing_Transparent)
-        DrawingFont(FontID(*f\PBFont))
-        DrawText(0, 0, s, RGBA(255, 255, 255, 255))
+        DrawingFont(FontID(face))
+        DrawText(0, shift, s, RGBA(255, 255, 255, 255))
         ink = GLF_PackRect(0, 0, w, h, *buf)
         StopDrawing()
       EndIf
@@ -1680,6 +1755,8 @@ Procedure FreeGLFont(*f.GLFont)
     If *f\Block[i] : FreeMemory(*f\Block[i]) : *f\Block[i] = 0 : EndIf
   Next
   If *f\PBFont : FreeFont(*f\PBFont) : *f\PBFont = 0 : EndIf
+  Protected e.i
+  For e = 0 To 2 : If *f\EastFont[e] > 0 : FreeFont(*f\EastFont[e]) : EndIf : *f\EastFont[e] = 0 : Next
   FreeStructure(*f)
 EndProcedure
 

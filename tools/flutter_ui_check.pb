@@ -1,5 +1,5 @@
 ; ============================================================================
-; tools/flutter_ui_check.pb - Headless proof of GlUIFlutter.pbi (Waves 1 to 7)
+; tools/flutter_ui_check.pb - Headless proof of GlUIFlutter.pbi (Waves 1 to 8)
 ; ============================================================================
 ; Opens an invisible window (nothing shown on screen, never touches the real
 ; mouse pointer) and proves shader lifecycle, themes, FBO pixels (rounded
@@ -1669,6 +1669,221 @@ CompilerIf #PB_Compiler_OS = #PB_OS_Windows
   AssertTrue(Bool(Neon_KeyCode = 'H' And Not Neon_MouseDown And Not NeonF_RightClicked), "and the next one the next")
   FrameDone() : nfResetHost()
 CompilerEndIf
+; ----------------------------------------------------------------------------
+; 11. RIGHT TO LEFT, INPUT METHODS, SCREEN READERS (wave 8)
+; ----------------------------------------------------------------------------
+Procedure.s U8(Codes.s)
+  Protected i.i, s.s
+  If Codes = "" : ProcedureReturn "" : EndIf
+  For i = 1 To CountString(Codes, " ") + 1 : s + Chr(Val("$" + StringField(Codes, i, " "))) : Next
+  ProcedureReturn s
+EndProcedure
+Procedure.s H8(Text.s)
+  Protected i.i, s.s
+  For i = 1 To Len(Text) : s + Hex(Asc(Mid(Text, i, 1))) + " " : Next
+  ProcedureReturn RTrim(s)
+EndProcedure
+Define px8 = AllocateMemory(1280 * 720 * 4), i8.i, j8.i, ok8.b, t8.s, x8.f
+
+; --- 11a. The order a text is seen in, and its joined letters ---
+AssertTrue(Bool(Neon_ShownText("Plain (text), 12.") = "Plain (text), 12."), "A text without such letters stays as it is")
+AssertTrue(Bool(H8(Neon_ShownText(U8("5D0 5D1 5D2"))) = "5D2 5D1 5D0"), "Hebrew is turned round")
+AssertTrue(Bool(H8(Neon_ShownText(U8("41 20 5D0 5D1 21"))) = "41 20 5D1 5D0 21"), "A Hebrew word in an English line is turned round in its place")
+Define l8.nbLine : nbMake(U8("5D0 5D1 20 31 32"), 1, @l8)
+AssertTrue(Bool(H8(l8\Shown) = "31 32 20 5D1 5D0"), "In a line from the right it stands to its left, its digits in order")
+nbMake(U8("5D0 28 5D1 29"), 1, @l8) : AssertTrue(Bool(H8(l8\Shown) = "28 5D1 29 5D0"), "Brackets are turned with what is in them (" + H8(l8\Shown) + ")")
+nbMake(U8("633 644 627 645"), 1, @l8)
+AssertTrue(Bool(H8(l8\Shown) = "FEE1 FEFC FEB3" And l8\Half(2) = 1), "Arabic letters join, lam and alef in one sign (" + H8(l8\Shown) + ")")
+nbMake(U8("628 64E 628"), 1, @l8) : AssertTrue(Bool(H8(l8\Shown) = "FE90 FE91" And l8\Count = 3), "A vowel mark does not part the letters around it (" + H8(l8\Shown) + ")")
+
+; --- 11b. The caret in it ---
+Define *f8.GLFont = *Neon_FontUI, w8.f
+t8 = U8("5D0 5D1 5D2 5D3") : w8 = nfRowWidth(*f8, t8) : ok8 = #True
+For i8 = 0 To 3 : If nfEditHit(*f8, t8, nfRowX(*f8, t8, i8) - 1.0) <> i8 : ok8 = #False : EndIf : Next
+AssertTrue(Bool(Near(nfRowX(*f8, t8, 0), w8) And Near(nfRowX(*f8, t8, 4), 0) And ok8), "The caret goes from the right end to the left, and a click finds each place")
+t8 = "ab" + U8("5D0 5D1") + "cd"
+AssertTrue(Bool(Near(nfRowX(*f8, t8, 1), GetGLTextWidth(*f8, "a")) And Near(nfRowX(*f8, t8, 2), GetGLTextWidth(*f8, Left(t8, 4))) And Near(nfRowX(*f8, t8, 3), GetGLTextWidth(*f8, "ab" + U8("5D1"))) And Near(nfRowX(*f8, t8, 5), GetGLTextWidth(*f8, Left(t8, 5)))), "Among words of the other direction it goes there and back (" + StrF(nfRowX(*f8, t8, 1), 1) + " " + StrF(nfRowX(*f8, t8, 2), 1) + " " + StrF(nfRowX(*f8, t8, 3), 1) + " " + StrF(nfRowX(*f8, t8, 5), 1) + ")")
+Global field8.String, caret8.i, sent8.b
+Procedure Field8Frame(Password.b = #False)
+  sent8 = NeonF_TextField(801, 100, 100, 300, 50, @field8, "Name", "", #NEONF_FIELD_OUTLINED, @caret8, #True, Password)
+  FrameDone()
+EndProcedure
+FreshStart() : field8\s = "" : caret8 = 0 : FrameAt(150, 125, #True) : Field8Frame() : FrameAt(150, 125) : Field8Frame()
+For i8 = 0 To 2 : KeyFrame(0, $5D0 + i8) : Field8Frame() : Next
+AssertTrue(Bool(H8(field8\s) = "5D0 5D1 5D2" And caret8 = 3), "Hebrew can be typed")
+KeyFrame(#PB_Shortcut_Right, 0) : Field8Frame() : KeyFrame(0, 'x') : Field8Frame()
+AssertTrue(Bool(H8(field8\s) = "5D0 5D1 78 5D2"), "The right arrow goes back in it, towards its beginning (" + H8(field8\s) + ")")
+KeyFrame(#PB_Shortcut_Home, 0) : Field8Frame() : KeyFrame(#PB_Shortcut_Left, 0) : Field8Frame()
+AssertTrue(Bool(caret8 = 1), "and the left one on")
+
+; --- 11c. The canvas turned round ---
+Procedure.b MirrorFrame(*Seen.Integer)
+  Protected r.b = NeonF_Button(100, 100, 200, 60, "Go", #NEONF_BTN_FILLED, #True, 0.0)
+  NeonF_ClipRoundBegin(100, 300, 200, 100, 0.0)
+  NeonF_RoundRect(0, 300, 1280, 100, 0.0, 1.0, 0.0, 0.0)
+  NeonF_ClipRoundEnd()
+  FrameDone()
+  ProcedureReturn r
+EndProcedure
+Define hit8.b, was8.b
+FreshStart() : glBindFramebuffer(#GL_FRAMEBUFFER, 0) : Neon_RightToLeft(#True)
+FrameAt(5, 700) : MirrorFrame(0) : glDisable_(#GL_SCISSOR_TEST) : glClearColor_(0, 0, 0, 1) : glClear_(#GL_COLOR_BUFFER_BIT)
+FrameAt(5, 700) : MirrorFrame(0) : glReadPixels_(0, 0, 1280, 720, #GL_RGBA, #GL_UNSIGNED_BYTE, px8)
+AssertTrue(Bool(ReadPx(px8, 1280, 720, 1170, 110, 2) > 100 And ReadPx(px8, 1280, 720, 985, 110, 2) > 100 And ReadPx(px8, 1280, 720, 110, 110, 2) = 0), "A button is drawn on the other side")
+AssertTrue(Bool(ReadPx(px8, 1280, 720, 1100, 350, 0) = 255 And ReadPx(px8, 1280, 720, 975, 350, 0) = 0 And ReadPx(px8, 1280, 720, 1185, 350, 0) = 0), "and so is a clip")
+FrameAt(1080, 130, #True) : hit8 = MirrorFrame(0) : FrameAt(5, 700) : MirrorFrame(0) : FrameAt(200, 130, #True) : was8 = MirrorFrame(0) : FrameAt(5, 700) : MirrorFrame(0)
+AssertTrue(Bool(hit8 And Not was8), "It is pressed where it is seen, and nowhere else")
+Define sl8.f = 0.5
+KeyFrame(#PB_Shortcut_Left, 0) : AssertTrue(Bool(Neon_KeyCode = #PB_Shortcut_Right), "The arrows change places with the sides") : FrameDone()
+FrameAt(1280 - 109, 230, #True) : NeonF_Slider(803, 100, 200, 300, 40, @sl8, 0.0, 1.0, "", #False) : FrameDone()
+AssertTrue(Bool(sl8 < 0.02), "A slider begins at the right (" + StrF(sl8, 2) + ")") : FrameAt(5, 700) : NeonF_Slider(803, 100, 200, 300, 40, @sl8, 0.0, 1.0, "", #False) : FrameDone()
+Define hr8.i = 6, mi8.i = 30, dial8.f
+For i8 = 1 To 3 : FrameAt(1280 - 250 + 90, 100 + 58 + 14 + 107, Bool(i8 > 1)) : NeonF_TimePicker(804, 100, 100, 300, 300, @hr8, @mi8, #True) : FrameDone() : Next
+FrameAt(5, 700) : NeonF_TimePicker(804, 100, 100, 300, 300, @hr8, @mi8, #True) : FrameDone()
+AssertTrue(Bool(hr8 = 3), "A clock still goes clockwise (" + Str(hr8) + ")")
+field8\s = "abc" : caret8 = 3 : FrameAt(1280 - 110, 125, #True) : Field8Frame() : FrameAt(1280 - 110, 125) : Field8Frame()
+AssertTrue(Bool(caret8 = 3 And Neon_FocusID = 801 And nbKeepDepth = 0), "A text input keeps its text's direction at the right side (" + Str(caret8) + ")")
+Neon_RightToLeft(#False)
+
+CompilerIf #PB_Compiler_OS = #PB_OS_Windows
+; --- 11d. An input method, played by stand-ins: no such method has to be installed ---
+Global comp8.s, done8.s, pos8.i, assoc8.i = -1, notify8.i, cand8.i
+Procedure.i ImmGet8(hwnd.i) : ProcedureReturn 8 : EndProcedure
+Procedure.l ImmRelease8(hwnd.i, himc.i) : ProcedureReturn 1 : EndProcedure
+Procedure.l ImmString8(himc.i, index.l, *buf, bytes.l)
+  Protected s.s
+  If index = $80 : ProcedureReturn pos8 : EndIf
+  s = comp8 : If index = $800 : s = done8 : EndIf
+  If *buf : CopyMemory(@s, *buf, Len(s) * 2) : EndIf
+  ProcedureReturn Len(s) * 2
+EndProcedure
+Procedure.l ImmAssociate8(hwnd.i, himc.i, flags.l) : assoc8 = flags : ProcedureReturn 1 : EndProcedure
+Procedure.l ImmNotify8(himc.i, action.l, index.l, value.l)
+  notify8 + 1 : done8 = comp8 : SendMessage_(nfHookWnd, $10F, 0, $800) : SendMessage_(nfHookWnd, $10E, 0, 0)
+  ProcedureReturn 1
+EndProcedure
+Procedure.l ImmWindow8(himc.i, *form) : cand8 + 1 : ProcedureReturn 1 : EndProcedure
+FreshStart() : FrameAt(5, 700) : FrameDone()
+AssertTrue(Bool(nfHookWnd = GadgetID(Gadget)), "The kit listens to the OpenGL gadget's window")
+nfImmGet = @ImmGet8() : nfImmRelease = @ImmRelease8() : nfImmString = @ImmString8() : nfImmAssociate = @ImmAssociate8() : nfImmNotify = @ImmNotify8()
+nfImmCandidate = @ImmWindow8() : nfImmCompose = @ImmWindow8()
+nfImeState = -1 : FrameAt(5, 700) : FrameDone()
+AssertTrue(Bool(assoc8 = 0), "With no text input there is no input method: letters stay shortcuts")
+field8\s = "ab" : caret8 = 1 : FrameAt(118, 125, #True) : Field8Frame() : FrameAt(118, 125) : Field8Frame() : KeyFrame(#PB_Shortcut_Home, 0) : Field8Frame() : KeyFrame(#PB_Shortcut_Right, 0) : Field8Frame()
+AssertTrue(Bool(assoc8 = $10 And cand8 > 0 And caret8 = 1), "In a text field there is one, and it knows where the caret is")
+SendMessage_(nfHookWnd, $10D, 0, 0) : comp8 = U8("304B 306A") : pos8 = 2 : SendMessage_(nfHookWnd, $10F, 0, $88)
+FrameAt(118, 125) : Field8Frame()
+AssertTrue(Bool(field8\s = "ab" And nfCompText = comp8 And nfEdText = "a" + comp8 + "b" And nfEdComp = 1), "What is being put together is shown in the text, and not yet in it")
+done8 = U8("4EEE 540D") : comp8 = "" : SendMessage_(nfHookWnd, $10F, 0, $808) : SendMessage_(nfHookWnd, $10E, 0, 0) : FrameAt(118, 125) : Field8Frame()
+AssertTrue(Bool(field8\s = "a" + done8 + "b" And caret8 = 3 And nfCompText = ""), "What is finished goes in at the caret (" + H8(field8\s) + ")")
+KeyFrame('Z', 0, #True) : Field8Frame() : AssertTrue(Bool(field8\s = "ab"), "and one Ctrl+Z takes it back (" + H8(field8\s) + ")")
+SendMessage_(nfHookWnd, $10D, 0, 0) : comp8 = U8("AC00") : pos8 = 1 : SendMessage_(nfHookWnd, $10F, 0, $88) : FrameAt(118, 125) : Field8Frame()
+notify8 = 0 : SendMessage_(nfHookWnd, #WM_LBUTTONDOWN, #MK_LBUTTON, 5 | (700 << 16)) : SendMessage_(nfHookWnd, #WM_LBUTTONUP, 0, 5 | (700 << 16)) : FrameAt(5, 700, #True) : Field8Frame()
+AssertTrue(Bool(notify8 = 1 And field8\s = "a" + U8("AC00") + "b" And Neon_FocusID = 0), "A click elsewhere takes it as it stands (" + H8(field8\s) + ")")
+FrameAt(118, 125, #True) : Field8Frame(#True) : FrameAt(118, 125) : Field8Frame(#True)
+AssertTrue(Bool(assoc8 = 0), "A password never goes through one")
+Global area8.String
+Procedure Area8Frame() : NeonF_TextArea(802, 100, 100, 300, 120, @area8, "Notes") : FrameDone() : EndProcedure
+area8\s = "one" + #LF$ : FrameAt(130, 200, #True) : Area8Frame() : FrameAt(130, 200) : Area8Frame()
+SendMessage_(nfHookWnd, $10D, 0, 0) : comp8 = U8("4F60") : pos8 = 1 : SendMessage_(nfHookWnd, $10F, 0, $88) : FrameAt(130, 200) : Area8Frame() : ok8 = Bool(area8\s = "one" + #LF$)
+done8 = U8("4F60 597D") : SendMessage_(nfHookWnd, $10F, 0, $800) : SendMessage_(nfHookWnd, $10E, 0, 0) : FrameAt(130, 200) : Area8Frame()
+AssertTrue(Bool(ok8 And area8\s = "one" + #LF$ + done8), "Several lines take it too (" + H8(area8\s) + ")")
+nfResetHost() : PostMessage_(nfHookWnd, #WM_KEYDOWN, 229, 0) : PumpEvents() : AssertTrue(Bool(ListSize(nfKeys()) = 0), "A key the input method has used is not a key any more")
+FreeLibrary_(LibraryID(nfImmLib)) : nfImmLib = 0 : nfImmAssociate = 0
+CompilerEndIf
+
+; --- 11e. What a screen reader is told ---
+Global sw8.i, val8.f, list8.i, drop8.i, dlg8.b, pressed8.s, tree8.i, spin8.f
+Procedure ReaderFrame()
+  Protected c.i
+  NeonF_Switch(810, 100, 20, @sw8, "Alarm")
+  NeonF_Slider(811, 100, 60, 300, 40, @val8, 0.0, 10.0, "Volume")
+  NeonF_TextField(801, 100, 120, 300, 50, @field8, "Name", "", #NEONF_FIELD_OUTLINED, @caret8)
+  If NeonF_IconButton(420, 20, 40, #NEONF_ICON_TRASH) : pressed8 = "trash" : EndIf
+  NeonF_NameNext("Send it") : If NeonF_IconButton(470, 20, 40, #NEONF_ICON_UPLOAD) : pressed8 = "send" : EndIf
+  NeonF_Button(520, 20, 80, 40, "Off", #NEONF_BTN_FILLED, #False)
+  NeonF_ListBegin(812, 100, 200, 300, 92, 40, @list8)
+  For c = 1 To 6 : If NeonF_ListItem("Row " + Str(c)) : pressed8 = "row " + Str(c) : EndIf : Next
+  NeonF_ListEnd()
+  Neon_Text(*Neon_FontUI, 420, 200, "Just words", 1.0, 1.0, 1.0)
+  Neon_Text(*Neon_FontUI, 640, 30, "My own", 1.0, 1.0, 1.0) : Neon_HotZone(630, 20, 90, 40, 77)
+  NeonF_Dropdown(813, 420, 240, 200, 40, "Red|Green|Blue", @drop8, "Colour")
+  NeonF_TreeBegin(814, 640, 200, 200, 120, 30, @tree8) : NeonF_TreeNode("Root", 0, #True, @tree8 + 0) : NeonF_TreeEnd()
+  NeonF_SpinBox(815, 420, 320, 160, 40, @spin8, 0, 10, 1, 0, "Count")
+  If dlg8 : NeonF_DialogBegin(816, "Sure?", 300, 160, "It cannot be undone") : If NeonF_Button(600, 380, 80, 30, "Yes") : dlg8 = #False : EndIf : NeonF_DialogEnd() : EndIf
+  FrameDone()
+EndProcedure
+; Role:name of what is in the tree, with its state and value
+Procedure.s Told8(Name.s)
+  Protected i.i
+  For i = 0 To nfAccCount - 1
+    If nfAcc(i)\Name = Name : ProcedureReturn Str(nfAcc(i)\Role) + "/" + Str(nfAcc(i)\Flags & $FFF) + "/" + nfAcc(i)\Value + "/" + StrF(nfAcc(i)\Num, 1) : EndIf
+  Next
+  ProcedureReturn ""
+EndProcedure
+Procedure.i Zone8(Name.s)
+  Protected i.i
+  For i = 0 To nfAccCount - 1 : If nfAcc(i)\Name = Name : ProcedureReturn nfAcc(i)\Zone : EndIf : Next
+  ProcedureReturn 0
+EndProcedure
+Procedure Ask8(What.i, Name.s, Text.s = "", Num.f = 0.0)
+  nfAccAsk(What, Zone8(Name), Text, Num)
+  FrameAt(5, 700) : NeonF_KeyboardNav(0.016) : ReaderFrame() : FrameAt(5, 700) : NeonF_KeyboardNav(0.016) : ReaderFrame()
+EndProcedure
+FreshStart() : field8\s = "Ann" : caret8 = 3 : sw8 = 0 : val8 = 4 : list8 = 1 : FrameAt(5, 700) : ReaderFrame()
+AssertTrue(Bool(nfAccCount = 0), "Nobody listening: nothing is collected")
+list8 = 1 : NeonF_Access() : FrameAt(5, 700) : ReaderFrame() : FrameAt(5, 700) : ReaderFrame()
+AssertTrue(Bool(Told8("Alarm") = Str(#NEONF_ROLE_CHECK) + "/0//0.0" And Told8("Volume") = Str(#NEONF_ROLE_SLIDER) + "/0//4.0" And Told8("Name") = Str(#NEONF_ROLE_EDIT) + "/0/Ann/0.0"), "A switch, a slider and a field say what they are (" + Told8("Alarm") + " " + Told8("Volume") + " " + Told8("Name") + ")")
+AssertTrue(Bool(Told8("Delete") <> "" And Told8("Send it") <> "" And Told8("Upload") = "" And Left(Told8("Off"), 3) = "1/1"), "An icon is called by its meaning or the name given; a disabled button says so")
+AssertTrue(Bool(Told8("Just words") = "0/0//0.0" And Left(Told8("My own"), 2) = "1/" And Zone8("My own") = 77), "A program's own text is there, and a place of its own to press is called by the text in it")
+AssertTrue(Bool(Told8("Row 2") <> "" And Told8("Row 1") <> "" And Told8("Row 4") <> "" And Told8("Row 6") = ""), "A list says its rows, and those next to them")
+AssertTrue(Bool(Told8("Colour") = Str(#NEONF_ROLE_COMBO) + "/" + Str(#NEONF_IS_READONLY | #NEONF_IS_EXPANDABLE) + "/Red/0.0"), "A dropdown says its choice (" + Told8("Colour") + ")")
+Ask8(#nfAskPress, "Alarm") : AssertTrue(Bool(sw8 = 1 And Left(Told8("Alarm"), 3) = "2/2"), "Asked to press, the switch is on")
+Ask8(#nfAskNum, "Volume", "", 7.5) : AssertTrue(Bool(Near(val8, 7.5)), "A slider takes a number")
+Ask8(#nfAskNum, "Count", "", 6) : AssertTrue(Bool(Near(spin8, 6)), "and a spin box (" + StrF(spin8, 1) + ")")
+Ask8(#nfAskText, "Name", "Berta") : AssertTrue(Bool(field8\s = "Berta"), "A field takes a text")
+Ask8(#nfAskFocus, "Name") : AssertTrue(Bool(Neon_FocusID = 801 And nfAccFind(nfAccFocusID) >= 0 And nfAcc(nfAccFind(nfAccFocusID))\Name = "Name"), "and the keyboard, and it is known who has it")
+Ask8(#nfAskPress, "Send it") : AssertTrue(Bool(pressed8 = "send"), "A button is pressed")
+Ask8(#nfAskPress, "Row 4") : AssertTrue(Bool(pressed8 = "row 4" And list8 = 2), "A row out of sight comes into view and is pressed (" + pressed8 + ", " + Str(list8) + ")")
+nfAccAsk(#nfAskText, Zone8("Name"), "Cleo") : nfAccAsk(#nfAskFocus, Zone8("Alarm")) : For i8 = 1 To 3 : FrameAt(5, 700) : NeonF_KeyboardNav(0.016) : ReaderFrame() : Next
+AssertTrue(Bool(field8\s = "Cleo" And nfAcc(nfAccFind(nfAccFocusID))\Name = "Alarm"), "Two things asked for at once are both done")
+Ask8(#nfAskFocus, "Name") : KeyFrame(#PB_Shortcut_Home, 0) : NeonF_KeyboardNav(0.016) : ReaderFrame() : t8 = nfAccSaid : KeyFrame(#PB_Shortcut_Right, 0) : NeonF_KeyboardNav(0.016) : ReaderFrame()
+AssertTrue(Bool(t8 = "C" And nfAccSaid = "l"), "The caret says the letter it comes to (" + t8 + ", " + nfAccSaid + ")")
+KeyFrame(#PB_Shortcut_Back, 0) : NeonF_KeyboardNav(0.016) : ReaderFrame() : AssertTrue(Bool(nfAccSaid = "C" And field8\s = "leo"), "and the one that is deleted")
+Ask8(#nfAskPress, "Colour") : KeyFrame(#PB_Shortcut_Down, 0) : NeonF_KeyboardNav(0.016) : ReaderFrame()
+AssertTrue(Bool(nfAccSaid = "Green" And Told8("Alarm") = ""), "In an open list the arrows say where they are, and what is behind it is silent (" + nfAccSaid + ")")
+KeyFrame(#PB_Shortcut_Escape, 0) : NeonF_KeyboardNav(0.016) : ReaderFrame() : FrameAt(5, 700) : ReaderFrame()
+dlg8 = #True : FrameAt(5, 700) : ReaderFrame() : FrameAt(5, 700) : ReaderFrame()
+AssertTrue(Bool(nfAccSaid = "Sure?. It cannot be undone" And Told8("Yes") <> "" And nfAcc(nfAccFind(nfAcc(nfAccCount - 1)\ID))\Parent = 0 And Told8("Alarm") = ""), "A dialog is spoken when it comes up, and is all there is (" + nfAccSaid + "; " + Told8("Yes") + ", " + Str(nfAccCount) + ")")
+Ask8(#nfAskPress, "Yes") : FrameAt(5, 700) : ReaderFrame() : AssertTrue(Bool(Not dlg8 And Told8("Alarm") <> ""), "and gone with its answer (" + Str(dlg8) + Told8("Alarm") + ")")
+FrameAt(5, 700) : field8\s = "secret" : NeonF_TextField(801, 100, 120, 300, 50, @field8, "Name", "", #NEONF_FIELD_OUTLINED, @caret8, #True, #True) : FrameDone()
+AssertTrue(Bool(Told8("Name") = Str(#NEONF_ROLE_EDIT) + "/" + Str(#NEONF_IS_PASSWORD) + "//0.0"), "A password is never told")
+
+CompilerIf #PB_Compiler_OS = #PB_OS_Windows
+; --- 11f. The objects Windows gets ---
+FrameAt(5, 700) : ReaderFrame()
+Prototype.i Vt3_Type(*This, a.i, b.i)
+Prototype.i Vt1_Type(*This)
+Prototype.i Vt2_Type(*This, a.i)
+Procedure.i Vt8(*This, Slot.i) : ProcedureReturn PeekI(PeekI(*This) + Slot * 8) : EndProcedure
+Define call3.Vt3_Type, call2.Vt2_Type, call1.Vt1_Type, *root8, *kid8, *old8, *inv8, live8.i = nfUiaLive, var8.VARIANT, names8.s, n8.i, back8.i
+AssertTrue(Bool(SendMessage_(nfHookWnd, $3D, 0, -25) <> 0), "Asked for its object, the window has one")
+live8 = nfUiaLive : *root8 = nfUiaMake(0)
+call2 = 0 : call3 = Vt8(*root8 + 8, 3) : call3(*root8 + 8, 3, @*kid8)        ; Navigate: the first child
+While *kid8 And n8 < 200
+  n8 + 1 : call3 = Vt8(*kid8, 0) : *inv8 = 0
+  call3(*kid8, ?nfIidFaces, @*inv8)                                          ; QueryInterface: IRawElementProviderSimple
+  call3 = Vt8(*inv8, 5) : call3(*inv8, 30005, @var8) : names8 + PeekS(PeekI(@var8 + 8)) + "|" : SysFreeString_(PeekI(@var8 + 8))
+  call1 = Vt8(*inv8, 2) : call1(*inv8)
+  *old8 = *kid8 : *kid8 = 0 : call3 = Vt8(*old8, 3) : call3(*old8, 1, @*kid8) : call1 = Vt8(*old8, 2) : call1(*old8)
+Wend
+For i8 = 0 To nfAccCount - 1 : If nfAcc(i8)\Parent < 0 : back8 + 1 : EndIf : Next
+AssertTrue(Bool(n8 = back8 And FindString(names8, "Alarm|Volume|Name|")), "Going from one to the next finds them all, in order (" + Str(n8) + " of " + Str(back8) + ")")
+call1 = Vt8(*root8, 2) : call1(*root8)
+AssertTrue(Bool(nfUiaLive = live8), "and every one that was made is given back (" + Str(nfUiaLive - live8) + ")")
+CompilerEndIf
+NeonF_Access(#False) : nfUiaAsked = #False : FreeMemory(px8)
+
 FreeMemory(*px7)
 SetClipboardText(ClipWas)
 

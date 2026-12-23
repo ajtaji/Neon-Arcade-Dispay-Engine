@@ -199,6 +199,7 @@ Procedure.i NeonF_NavRail(ID.i, X.f, Y.f, W.f, H.f, Labels.s, Icons.s, Selected.
     over = nfCanHit(X + Neon_S(4.0), iy, W - Neon_S(8.0), itemH)
     If Not NeonF_OverlayBlocksMouse() : nfZone(X + Neon_S(4.0), iy, W - Neon_S(8.0), itemH, hotKey) : EndIf
     If over And Neon_MouseClicked : result = i : EndIf
+    nfSay(#NEONF_ROLE_TAB, lbl, X + Neon_S(4.0), iy, W - Neon_S(8.0), itemH, hotKey, nfSayIf(Bool(i = Selected), #NEONF_IS_SELECTED)) : nfSayPlace(i + 1, count)
 
     hv = Neon_Animate("nfrailh:" + Str(hotKey), Bool(over), 18.0, 0.0)
     If hv > 0.005 And i <> Selected
@@ -259,6 +260,7 @@ Procedure.i NeonF_NavBar(ID.i, X.f, Y.f, W.f, H.f, Labels.s, Icons.s, Selected.i
     over = nfCanHit(sx, Y, segW, H)
     If Not NeonF_OverlayBlocksMouse() : nfZone(sx, Y, segW, H, hotKey) : EndIf
     If over And Neon_MouseClicked : result = i : EndIf
+    nfSay(#NEONF_ROLE_TAB, lbl, sx, Y, segW, H, hotKey, nfSayIf(Bool(i = Selected), #NEONF_IS_SELECTED)) : nfSayPlace(i + 1, count)
 
     hv = Neon_Animate("nfnbarh:" + Str(hotKey), Bool(over), 18.0, 0.0)
     If hv > 0.005 And i <> Selected
@@ -319,6 +321,7 @@ Procedure.b NeonF_DrawerBegin(ID.i, *Open.Integer, Width.f = -1.0, Header.s = ""
   NeonF_RoundRect4(dx, 0.0, dw, Util_BaseHeight, 0.0, Neon_S(20.0), Neon_S(20.0), 0.0,
                    *T\SurfaceLowR, *T\SurfaceLowG, *T\SurfaceLowB, 1.0)
 
+  nfAccNextHelp = Subtitle : nfSayBegin(#NEONF_ROLE_DIALOG, Header, dx, 0.0, dw, Util_BaseHeight, #True)
   nfDrawerCursorY = Neon_S(20.0)
   If Header <> ""
     Protected *fb.GLFont = *Neon_FontBold : If Not *fb : *fb = *Neon_FontUI : EndIf
@@ -363,6 +366,7 @@ Procedure.b NeonF_DrawerItem(Label.s, Icon.i = 0, Selected.b = #False, Badge.s =
   Protected over.b = Neon_Hit(ix, iy, iw, ih)
   Protected hotKey.i = Neon_HotKey(42, iy, 0)
   nfZone(ix, iy, iw, ih, hotKey)
+  nfSay(#NEONF_ROLE_LISTITEM, nfSayJoin(Label, Badge), ix, iy, iw, ih, hotKey, nfSayIf(Selected, #NEONF_IS_SELECTED))
   Protected hv.f = Neon_Animate("nfdrwi:" + Str(hotKey), Bool(over), 18.0, 0.0)
 
   If Selected
@@ -386,7 +390,7 @@ Procedure.b NeonF_DrawerItem(Label.s, Icon.i = 0, Selected.b = #False, Badge.s =
   If Badge <> ""
     Protected *fs.GLFont = *Neon_FontSmall : If Not *fs : *fs = *f : EndIf
     badgeW = Neon_S(26.0)
-    If *fs : badgeW = nfMax(GetGLTextWidth(*fs, Badge) + Neon_S(14.0), Neon_S(22.0)) : EndIf
+    If *fs : badgeW = nfMax(Neon_TextWidth(*fs, Badge) + Neon_S(14.0), Neon_S(22.0)) : EndIf
     NeonF_Badge(ix + iw - badgeW - Neon_S(10.0), iy + (ih - Neon_S(20.0)) * 0.5, Badge, #NEONF_BADGE_PRIMARY)
     badgeW + Neon_S(16.0)
   EndIf
@@ -395,6 +399,7 @@ Procedure.b NeonF_DrawerItem(Label.s, Icon.i = 0, Selected.b = #False, Badge.s =
 EndProcedure
 
 Procedure NeonF_DrawerEnd()
+  If nfDrawerOpen : nfSayEnd() : EndIf
   nfDrawerOpen = #False
   nfDrawerJustOpened = #False
   *nfDrawerOpenPtr = 0
@@ -450,6 +455,7 @@ Procedure.b NeonF_PopupBegin(ID.i)
 
   nfPop\CursorY = py + Neon_S(6.0)
   nfPop\Inside = #True
+  nfSayBegin(#NEONF_ROLE_MENU, "", px, py, pw, h, #True)
   ProcedureReturn #True
 EndProcedure
 
@@ -463,6 +469,8 @@ Procedure.b NeonF_PopupItem(Label.s, Icon.i = 0, Shortcut.s = "", Checked.b = #F
   Protected over.b = Bool(Enabled And Neon_Hit(rx, ry, rw, rowH))
   Protected hotKey.i = Neon_HotKey(43, nfPop\ID, ry)
   If Enabled : nfZone(rx, ry, rw, rowH, hotKey) : EndIf
+  nfAccNextHelp = Shortcut
+  nfSay(#NEONF_ROLE_MENUITEM, Label, rx, ry, rw, rowH, hotKey, nfSayIf(Bool(Not Enabled), #NEONF_IS_DISABLED) | nfSayIf(Checked, #NEONF_IS_CHECKED), "", #True)
 
   If over
     NeonF_RoundRect(rx, ry + Neon_S(1.0), rw, rowH - Neon_S(2.0), Neon_S(*T\RadiusSmall),
@@ -488,7 +496,7 @@ Procedure.b NeonF_PopupItem(Label.s, Icon.i = 0, Shortcut.s = "", Checked.b = #F
 
   Protected scW.f = 0.0
   If Shortcut <> ""
-    If *fs : scW = GetGLTextWidth(*fs, Shortcut) + Neon_S(12.0) : EndIf
+    If *fs : scW = Neon_TextWidth(*fs, Shortcut) + Neon_S(12.0) : EndIf
     Neon_TextRight(*fs, rx + rw - Neon_S(8.0), ry + (rowH - slh) * 0.5, Shortcut,
                    *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB, alpha)
   EndIf
@@ -512,6 +520,7 @@ EndProcedure
 
 Procedure NeonF_PopupEnd()
   If Not nfPop\Inside : ProcedureReturn : EndIf
+  nfSayEnd()
   nfPop\MeasuredH = (nfPop\CursorY - nfPop\Y) + Neon_S(6.0)
   nfPop\Inside = #False
 EndProcedure
@@ -572,10 +581,12 @@ Procedure.b NeonF_SearchBar(ID.i, X.f, Y.f, W.f, H.f, *Query.String, Placeholder
 
   ; Optional trailing clear button: it works while the bar's own suggestions are open
   Protected clearReserve.f = Neon_S(14.0)
+  Protected called.s = nfAccNextName : nfAccNextName = ""               ; the name given is the bar's, not its button's
   If *Query\s <> ""
     Protected clrS.f = nfMin(H - Neon_S(10.0), Neon_S(28.0)), blockWas.b = nfSearchPop\BlockLast
     clearReserve = clrS + Neon_S(14.0)
     If nfSearchPop\ID = ID : nfSearchPop\BlockLast = #False : EndIf
+    nfAccNextName = NeonF_WordClear
     If NeonF_IconButton(X + W - clrS - Neon_S(8.0), Y + (H - clrS) * 0.5, clrS, #NEONF_ICON_CLOSE, #False, #NEONF_BTN_TEXT)
       *Query\s = ""
       If *CaretPos : *CaretPos\i = 0 : EndIf
@@ -589,9 +600,14 @@ Procedure.b NeonF_SearchBar(ID.i, X.f, Y.f, W.f, H.f, *Query.String, Placeholder
   If Not blocked : nfZone(ix, Y, iw, H, zone) : EndIf
   Protected *f.GLFont = *Neon_FontUI
   Protected *S.nfEditState = nfEditFor(ID, *Query, *CaretPos)
+  Protected over.b = Bool(Not blocked And nfHit(ix, Y, iw, H)), inside.b = Neon_Hit(X, Y, W, H)
+  nbKeepBegin(ix, iw)
   Protected submitted.b = nfEditLine(ID, *S, *Query, *CaretPos, *f, ix + Neon_S(4.0), nfMax(iw - Neon_S(8.0), 1.0), "",
-                                     Bool(Not blocked And nfHit(ix, Y, iw, H)), Neon_Hit(X, Y, W, H), zone, #True)
+                                     over, inside, zone, #True)
+  nbKeepEnd()
   Protected focused.b = nfEdFocused
+  nfAccNextName = called
+  nfSayInput("", Placeholder, ix, Y, iw, H, zone, *Query\s, #True, blocked, #False)
 
   If focused
     NeonF_RoundBorder(X, Y, W, H, rad, Neon_S(1.6), *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 1.0)
@@ -601,7 +617,7 @@ Procedure.b NeonF_SearchBar(ID.i, X.f, Y.f, W.f, H.f, *Query.String, Placeholder
 
   Protected lh.f = Neon_S(16.0) : If *f : lh = *f\LineHeight : EndIf
   nfScissorPush(ix, Y + Neon_S(2.0), iw, H - Neon_S(4.0))
-  nfEditLineDraw(*S, *f, ix + Neon_S(4.0), Y + (H - lh) * 0.5, lh, 1.0, Placeholder, 0.7)
+  nbKeepBegin(ix, iw) : nfEditLineDraw(*S, *f, ix + Neon_S(4.0), Y + (H - lh) * 0.5, lh, 1.0, Placeholder, 0.7) : nbKeepEnd()
   nfScissorPop()
 
   ; The suggestions stay open while the bar has the keyboard; NeonF_OverlayEnd draws them
@@ -662,6 +678,9 @@ Procedure.i NeonF_Stepper(ID.i, X.f, Y.f, W.f, H.f, Steps.s, ActiveStep.i, Click
       nfZone(cx - circR - Neon_S(12.0), Y, (circR + Neon_S(12.0)) * 2.0, H, hotKey)
     EndIf
     If over And Neon_MouseClicked : result = i : EndIf
+    If i < ActiveStep : nfAccNextHelp = nfIconName(#NEONF_ICON_CHECK) : EndIf
+    nfSay(#NEONF_ROLE_TAB, lbl, cx - circR - Neon_S(12.0), Y, (circR + Neon_S(12.0)) * 2.0, H, hotKey * Bool(Clickable), nfSayIf(Bool(i = ActiveStep), #NEONF_IS_SELECTED))
+    nfSayPlace(i + 1, count)
 
     If i < ActiveStep
       NeonF_Circle(cx, cy, circR, *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 1.0)
@@ -695,6 +714,7 @@ Procedure NeonF_SnackBarShow(Message.s, ActionLabel.s = "", Duration.f = 3.5, St
   nfSnack\Age = 0.0
   nfSnack\Style = Style
   nfSnack\ActionFired = #False
+  nfAccAnnounce(nfSayJoin(Message, ActionLabel))
   Neon_AnimationActive = #True
 EndProcedure
 
@@ -711,6 +731,7 @@ EndProcedure
 ; ----------------------------------------------------------------------------
 Procedure NeonF_Tooltip(Key.s, X.f, Y.f, W.f, H.f, Text.s, DelaySec.f = 0.45)
   If Text = "" : ProcedureReturn : EndIf
+  nfSayTip(X, Y, W, H, Text)
   If nfCanHit(X, Y, W, H)
     If nfTip\HoverKey <> Key
       nfTip\HoverKey = Key
@@ -781,6 +802,7 @@ Procedure.b NeonF_BottomSheetBegin(ID.i, *Open.Integer, Height.f = -1.0, Title.s
   NeonF_RoundRect(sx + (sw - hw) * 0.5, sy + Neon_S(10.0), hw, hh, hh * 0.5,
                   *T\OutlineR, *T\OutlineG, *T\OutlineB, 0.65)
 
+  nfSayBegin(#NEONF_ROLE_DIALOG, Title, sx, sy, sw, sh, Modal)
   If Title <> ""
     Protected *fb.GLFont = *Neon_FontBold : If Not *fb : *fb = *Neon_FontUI : EndIf
     Neon_Text(*fb, sx + Neon_S(24.0), sy + Neon_S(24.0), Neon_FitText(*fb, Title, sw - Neon_S(48.0)),
@@ -790,6 +812,7 @@ Procedure.b NeonF_BottomSheetBegin(ID.i, *Open.Integer, Height.f = -1.0, Title.s
 EndProcedure
 
 Procedure NeonF_BottomSheetEnd()
+  If nfSheetOpen : nfSayEnd() : EndIf
   nfSheetOpen = #False
   *nfSheetOpenPtr = 0
 EndProcedure
@@ -831,7 +854,7 @@ Procedure.b NeonF_Banner(X.f, Y.f, W.f, H.f, Message.s, Style.i = #NEONF_BADGE_P
   EndIf
   If ActionLabel <> ""
     Protected *f.GLFont = *Neon_FontUI
-    Protected aw.f = Neon_S(72.0) : If *f : aw = nfMax(GetGLTextWidth(*f, ActionLabel) + Neon_S(24.0), Neon_S(64.0)) : EndIf
+    Protected aw.f = Neon_S(72.0) : If *f : aw = nfMax(Neon_TextWidth(*f, ActionLabel) + Neon_S(24.0), Neon_S(64.0)) : EndIf
     Protected ah.f = nfMin(H - Neon_S(10.0), Neon_S(32.0))
     rightX - aw
     If NeonF_Button(rightX, Y + (H - ah) * 0.5, aw, ah, ActionLabel, #NEONF_BTN_TEXT)
@@ -879,10 +902,10 @@ Procedure nfOverlayFlushNav()
       Protected visA.f    = nfMin(fadeIn, fadeOut)
       Protected *fsn.GLFont = *Neon_FontUI
       Protected slh.f = Neon_S(16.0) : If *fsn : slh = *fsn\LineHeight : EndIf
-      Protected msgW.f = Neon_S(180.0) : If *fsn : msgW = GetGLTextWidth(*fsn, nfSnack\Message) : EndIf
+      Protected msgW.f = Neon_S(180.0) : If *fsn : msgW = Neon_TextWidth(*fsn, nfSnack\Message) : EndIf
       Protected actW.f = 0.0
       If nfSnack\ActionLabel <> ""
-        actW = Neon_S(68.0) : If *fsn : actW = nfMax(GetGLTextWidth(*fsn, nfSnack\ActionLabel) + Neon_S(20.0), Neon_S(56.0)) : EndIf
+        actW = Neon_S(68.0) : If *fsn : actW = nfMax(Neon_TextWidth(*fsn, nfSnack\ActionLabel) + Neon_S(20.0), Neon_S(56.0)) : EndIf
       EndIf
       Protected snW.f = nfClamp(msgW + actW + Neon_S(44.0), Neon_S(220.0), Util_BaseWidth - Neon_S(48.0))
       Protected snH.f = Neon_S(46.0)
@@ -906,10 +929,12 @@ Procedure nfOverlayFlushNav()
       Neon_Text(*fsn, snX + Neon_S(16.0), snY + (snH - slh) * 0.5,
                 Neon_FitText(*fsn, nfSnack\Message, snW - actW - Neon_S(32.0)), fgR, fgG, fgB, visA)
 
+      nfSay(#NEONF_ROLE_TEXT, nfSnack\Message, snX, snY, snW, snH, 0, 0, "", #True)
       If nfSnack\ActionLabel <> ""
         Protected abX.f = snX + snW - actW - Neon_S(8.0), abY.f = snY + Neon_S(7.0), abH.f = snH - Neon_S(14.0)
         Protected abOver.b = Neon_Hit(abX, abY, actW, abH)
         nfZone(abX, abY, actW, abH, Neon_HotKey(58, 0, 0))
+        nfSay(#NEONF_ROLE_BUTTON, nfSnack\ActionLabel, abX, abY, actW, abH, Neon_HotKey(58, 0, 0), 0, "", #True)
         If abOver
           NeonF_RoundRect(abX, abY, actW, abH, abH * 0.5, fgR, fgG, fgB, 0.16 * visA)
           If Neon_MouseClicked
@@ -929,7 +954,7 @@ Procedure nfOverlayFlushNav()
   If nfTip\Pending
     Protected *ft.GLFont = *Neon_FontSmall : If Not *ft : *ft = *Neon_FontUI : EndIf
     Protected tlh.f = Neon_S(14.0), tw.f = Neon_S(60.0)
-    If *ft : tlh = *ft\LineHeight : tw = GetGLTextWidth(*ft, nfTip\Text) : EndIf
+    If *ft : tlh = *ft\LineHeight : tw = Neon_TextWidth(*ft, nfTip\Text) : EndIf
     Protected tipW.f = tw + Neon_S(18.0), tipH.f = tlh + Neon_S(10.0)
     Protected tipX.f = nfClamp(nfTip\X - tipW * 0.5, Neon_S(6.0), Util_BaseWidth - tipW - Neon_S(6.0))
     Protected tipY.f = nfTip\Y - tipH - Neon_S(8.0)

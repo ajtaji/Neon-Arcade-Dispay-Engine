@@ -265,6 +265,9 @@ Declare nfHostFlush()
 Declare nfViewFlush()
 Declare nfResetHost()
 Declare nfResetView()
+Declare nfResetAccess()
+Declare nfAccBuild()
+Declare nfHostHook(State.b)
 Declare nfEditMenuOpen(ID.i, HasText.b, HasSelection.b, Secret.b, ReadOnly.b)
 Declare nfOverlayFlushNav()
 Declare nfResetEdit()
@@ -527,13 +530,13 @@ Procedure.s nfVertexSource()
                   "#extension GL_ARB_explicit_attrib_location : enable" + #LF$ +
                   "layout (location = 0) in vec2 aNdc;" + #LF$ +
                   "layout (location = 1) in vec2 aLocal;" + #LF$ +
-                  "uniform vec2 uCenter;" + #LF$ +
+                  "uniform vec2 uCanvas;" + #LF$ +
                   "out vec2 vLocal;" + #LF$ +
                   "out vec2 vCanvas;" + #LF$ +
                   "void main() {" + #LF$ +
                   "  gl_Position = vec4(aNdc, 0.0, 1.0);" + #LF$ +
                   "  vLocal = aLocal;" + #LF$ +
-                  "  vCanvas = uCenter + aLocal;" + #LF$ +
+                  "  vCanvas = vec2((aNdc.x + 1.0) * 0.5 * uCanvas.x, (1.0 - aNdc.y) * 0.5 * uCanvas.y);" + #LF$ +
                   "}" + #LF$
 EndProcedure
 
@@ -809,7 +812,7 @@ Procedure.b NeonF_Init()
   nfLocColorA     = nfUniformLoc(prog, "uColorA")
   nfLocColorB     = nfUniformLoc(prog, "uColorB")
   nfLocExtra      = nfUniformLoc(prog, "uExtra")
-  nfLocCenter     = nfUniformLoc(prog, "uCenter")
+  nfLocCenter     = nfUniformLoc(prog, "uCanvas")
   nfLocClipRect   = nfUniformLoc(prog, "uClipRect")
   nfLocClipRadius = nfUniformLoc(prog, "uClipRadius")
   nfLocTex        = nfUniformLoc(prog, "uTex")
@@ -841,6 +844,7 @@ Procedure NeonF_Shutdown()
   If nfGlassTex : glDeleteTextures_(1, @nfGlassTex) : nfGlassTex = 0 : nfGlassW = 0 : nfGlassH = 0 : EndIf
   nfProgram = 0 : nfVAO = 0 : nfVBO = 0
   nfShutdownPro()
+  nfHostHook(#False)
 EndProcedure
 
 ; Forget all transient widget state (ripples, dropdowns, dialogs, drag, list counts).
@@ -868,6 +872,7 @@ Procedure NeonF_Reset()
   nfResetPro()
   nfResetHost()
   nfResetView()
+  nfResetAccess()
 EndProcedure
 
 ; Submit a single SDF quad in canvas coordinates (Y down, Scaled against Util_BaseWidth/Height).
@@ -887,6 +892,17 @@ Procedure nfDrawQuad(qx.f, qy.f, qw.f, qh.f, cx.f, cy.f, Mode.i,
   Protected nx1.f = (x1 / tw) * 2.0 - 1.0, ny1.f = 1.0 - (y1 / th) * 2.0
   Protected nx2.f = (x2 / tw) * 2.0 - 1.0, ny2.f = 1.0 - (y2 / th) * 2.0
   Protected lx1.f = x1 - cx, ly1.f = y1 - cy, lx2.f = x2 - cx, ly2.f = y2 - cy
+  If Neon_MirrorX
+    ; from right to left the quad changes sides, and its shape turns round with it - but not a picture, an arc or a slice
+    x1 = nbX(qx, qw) : x2 = x1 + qw
+    nx1 = (x1 / tw) * 2.0 - 1.0 : nx2 = (x2 / tw) * 2.0 - 1.0
+    If Not nbKeepOn
+      Select Mode
+        Case 2, 6, 9, 10, 11 : lx1 = x1 - (tw - cx) : lx2 = x2 - (tw - cx)
+        Default              : Swap lx1, lx2
+      EndSelect
+    EndIf
+  EndIf
 
   Protected *p.Float = *nfQuadBuf
   *p\f = nx1 : *p + 4 : *p\f = ny1 : *p + 4 : *p\f = lx1 : *p + 4 : *p\f = ly1 : *p + 4
@@ -909,7 +925,7 @@ Procedure nfDrawQuad(qx.f, qy.f, qw.f, qh.f, cx.f, cy.f, Mode.i,
   glUniform4f(nfLocColorA, ar, ag, ab, aa)
   glUniform4f(nfLocColorB, br, bg, bb, ba)
   glUniform4f(nfLocExtra, e1, e2, e3, e4)
-  glUniform2f(nfLocCenter, cx, cy)
+  glUniform2f(nfLocCenter, tw, th)
   If nfClipDepth > 0 And Mode <> 5 And Mode <> 10
     Protected topC.i = nfClipDepth - 1
     glUniform4f(nfLocClipRect, nfClipStack(topC)\X, nfClipStack(topC)\Y, nfClipStack(topC)\W, nfClipStack(topC)\H)
@@ -1043,6 +1059,7 @@ EndProcedure
 ; Straight clips, nested: a clip is what is left of it inside the one around it, and ending it gives that one
 ; back. (Neon_ScissorSet / Clear hold a single rectangle.)
 Procedure nfScissorPush(X.f, Y.f, W.f, H.f)
+  X = nbX(X, W)                                  ; kept as it lies in the window
   Protected x2.f = X + nfMax(W, 0.0), y2.f = Y + nfMax(H, 0.0), p.i
   If nfScissorDepth > 0
     p = nfScissorDepth - 1 : If p > 31 : p = 31 : EndIf
@@ -1055,7 +1072,7 @@ Procedure nfScissorPush(X.f, Y.f, W.f, H.f)
     nfScissorStack(nfScissorDepth)\W = W : nfScissorStack(nfScissorDepth)\H = H
   EndIf
   nfScissorDepth + 1
-  Neon_ScissorSet(X, Y, W, H)
+  nbScissor(X, Y, W, H)
 EndProcedure
 
 Procedure nfScissorPop()
@@ -1065,7 +1082,7 @@ Procedure nfScissorPop()
     Neon_ScissorClear()
   Else
     Protected p.i = nfScissorDepth - 1 : If p > 31 : p = 31 : EndIf
-    Neon_ScissorSet(nfScissorStack(p)\X, nfScissorStack(p)\Y, nfScissorStack(p)\W, nfScissorStack(p)\H)
+    nbScissor(nfScissorStack(p)\X, nfScissorStack(p)\Y, nfScissorStack(p)\W, nfScissorStack(p)\H)
   EndIf
 EndProcedure
 
@@ -1076,11 +1093,11 @@ EndProcedure
 Procedure NeonF_ClipRoundBegin(X.f, Y.f, W.f, H.f, Radius.f)
   If nfClipDepth >= 8 : ProcedureReturn : EndIf
   Protected rad.f = nfClamp(Radius, 0.0, nfMin(nfMax(W, 0.0), nfMax(H, 0.0)) * 0.5)
-  Protected cx.f = X, cy.f = Y, cw.f = W, ch.f = H
+  Protected cx.f = nbX(X, W), cy.f = Y, cw.f = W, ch.f = H, dx.f = nbX(X, W)      ; dx: where it lies in the window
   If nfClipDepth > 0
     Protected p.i = nfClipDepth - 1
-    Protected r1.f = nfMax(X, nfClipStack(p)\X), t1.f = nfMax(Y, nfClipStack(p)\Y)
-    Protected r2.f = nfMin(X + W, nfClipStack(p)\X + nfClipStack(p)\W)
+    Protected r1.f = nfMax(dx, nfClipStack(p)\X), t1.f = nfMax(Y, nfClipStack(p)\Y)
+    Protected r2.f = nfMin(dx + W, nfClipStack(p)\X + nfClipStack(p)\W)
     Protected b2.f = nfMin(Y + H, nfClipStack(p)\Y + nfClipStack(p)\H)
     cx = r1 : cy = t1 : cw = nfMax(r2 - r1, 0.0) : ch = nfMax(b2 - t1, 0.0)
   EndIf
@@ -1099,7 +1116,7 @@ Procedure NeonF_ClipRoundBegin(X.f, Y.f, W.f, H.f, Radius.f)
   nfClipStack(nfClipDepth)\UsedStencil = useSt
   nfClipDepth + 1
 
-  nfScissorPush(cx, cy, cw, ch)
+  nfScissorPush(X, Y, W, H)
 
   If useSt
     If nfClipDepth = 1
@@ -1199,7 +1216,7 @@ Procedure nfDrawGlassQuad(X.f, Y.f, W.f, H.f, Radius.f, BlurStrength.f, TintR.f,
   Protected sx.f = vpW / Util_BaseWidth, sy.f = vpH / Util_BaseHeight
   Protected pw.i = Int(W * sx), ph.i = Int(H * sy)
   If pw < 2 Or ph < 2 : ProcedureReturn : EndIf
-  Protected px.i = vpX + Int(X * sx)
+  Protected px.i = vpX + Int(nbX(X, W) * sx)
   Protected py.i = vpY + vpH - (Int(Y * sy) + ph)
   If px < 0 : px = 0 : EndIf : If py < 0 : py = 0 : EndIf
 
@@ -1238,7 +1255,7 @@ Procedure nfDrawMirrorQuad(X.f, Y.f, W.f, H.f, FlipX.b, FlipY.b)
   Protected sx.f = vpW / Util_BaseWidth, sy.f = vpH / Util_BaseHeight
   Protected pw.i = Int(Round(W * sx, #PB_Round_Nearest)), ph.i = Int(Round(H * sy, #PB_Round_Nearest))
   If pw < 1 Or ph < 1 : ProcedureReturn : EndIf
-  Protected px.i = vpX + Int(Round(X * sx, #PB_Round_Nearest))
+  Protected px.i = vpX + Int(Round(nbX(X, W) * sx, #PB_Round_Nearest))
   Protected py.i = vpY + vpH - (Int(Round(Y * sy, #PB_Round_Nearest)) + ph)
   If px < 0 : px = 0 : EndIf : If py < 0 : py = 0 : EndIf
 
@@ -1264,7 +1281,7 @@ Procedure nfDrawMirrorQuad(X.f, Y.f, W.f, H.f, FlipX.b, FlipY.b)
 EndProcedure
 
 ; Draw a crisp scalable SDF vector icon centered at (CX, CY).
-Procedure NeonF_Icon(Icon.i, CX.f, CY.f, Size.f, R.f, G.f, B.f, A.f = 1.0)
+Procedure nfIconDraw(Icon.i, CX.f, CY.f, Size.f, R.f, G.f, B.f, A.f = 1.0)
   If Icon = #NEONF_ICON_NONE Or Size <= 0.0 : ProcedureReturn : EndIf
   Protected s.f = Size * 0.5
   Protected th.f = nfMax(Size * 0.13, 1.5)
@@ -1462,6 +1479,16 @@ Procedure NeonF_Icon(Icon.i, CX.f, CY.f, Size.f, R.f, G.f, B.f, A.f = 1.0)
   EndSelect
 EndProcedure
 
+Procedure NeonF_Icon(Icon.i, CX.f, CY.f, Size.f, R.f, G.f, B.f, A.f = 1.0)
+  Protected keep.b = Neon_MirrorX
+  Select Icon
+    Case #NEONF_ICON_CHEVRON_LEFT, #NEONF_ICON_CHEVRON_RIGHT, #NEONF_ICON_BACK, #NEONF_ICON_FORWARD : keep = #False      ; they turn round
+  EndSelect
+  If keep : nbKeepBegin(CX, 0.0) : EndIf
+  nfIconDraw(Icon, CX, CY, Size, R, G, B, A)
+  If keep : nbKeepEnd() : EndIf
+EndProcedure
+
 ; ----------------------------------------------------------------------------
 ; RIPPLE / INK-WELL SYSTEM (Frame-rate independent)
 ; ----------------------------------------------------------------------------
@@ -1528,12 +1555,20 @@ Procedure.b NeonF_OverlayBlocksMouse()
   ProcedureReturn #False
 EndProcedure
 
+; A place inside such a part as the rest of the canvas counts it
+Procedure.f nfOutside(X.f, W.f)
+  If Neon_MirrorX And nbKeepOn : ProcedureReturn Util_BaseWidth - nbX(X, W) - W : EndIf
+  ProcedureReturn X
+EndProcedure
+
 ; Is the pointer there, and is that place shown: a clip hides what is outside it from the pointer too.
 Procedure.b nfInClip()
   Protected p.i
   If nfScissorDepth <= 0 : ProcedureReturn #True : EndIf
   p = nfScissorDepth - 1 : If p > 31 : p = 31 : EndIf
-  ProcedureReturn Neon_Hit(nfScissorStack(p)\X, nfScissorStack(p)\Y, nfScissorStack(p)\W, nfScissorStack(p)\H)
+  Protected mx.f = nbX(Neon_MX, 0.0)
+  ProcedureReturn Bool(mx >= nfScissorStack(p)\X And mx < nfScissorStack(p)\X + nfScissorStack(p)\W And
+                       Neon_MY >= nfScissorStack(p)\Y And Neon_MY < nfScissorStack(p)\Y + nfScissorStack(p)\H)
 EndProcedure
 
 Procedure.b nfHit(x.f, y.f, w.f, h.f)
@@ -1568,15 +1603,17 @@ Procedure nfHideRow(x.f, y.f, w.f, h.f, ID.i, Key.s, *Top.Integer, NewTop.i)
 EndProcedure
 
 Procedure nfZone(x.f, y.f, w.f, h.f, ID.i)
-  Protected p.i, x1.f, y1.f, x2.f, y2.f
+  Protected p.i, x1.f, y1.f, x2.f, y2.f, dx.f = nbX(x, w)
+  x = nfOutside(x, w)
   If nfScissorDepth <= 0 : Neon_HotZone(x, y, w, h, ID) : ProcedureReturn : EndIf
   p = nfScissorDepth - 1 : If p > 31 : p = 31 : EndIf
-  x1 = nfMax(x, nfScissorStack(p)\X) : x2 = nfMin(x + w, nfScissorStack(p)\X + nfScissorStack(p)\W)
+  x1 = nfMax(dx, nfScissorStack(p)\X) : x2 = nfMin(dx + w, nfScissorStack(p)\X + nfScissorStack(p)\W)
   y1 = nfMax(y, nfScissorStack(p)\Y) : y2 = nfMin(y + h, nfScissorStack(p)\Y + nfScissorStack(p)\H)
   If x2 - x1 < 1.0 Or y2 - y1 < 1.0
     nfHide(x, y, w, h, ID, #False)
   Else
-    Neon_HotZone(x1, y1, x2 - x1, y2 - y1, ID)
+    w = x2 - x1 : If Neon_MirrorX : x1 = Util_BaseWidth - x2 : EndIf
+    Neon_HotZone(x1, y1, w, y2 - y1, ID)
     If y2 - y1 < h - 1.0 : nfHide(x, y, w, h, ID, #True) : EndIf
   EndIf
 EndProcedure
@@ -1626,6 +1663,7 @@ Procedure.f nfSmoothTop(Key.s, Top.i)
   ProcedureReturn Neon_Animate(id, Top, 24.0, Top)
 EndProcedure
 
+XIncludeFile #PB_Compiler_FilePath + "GlUIFlutterAccess.pbi"
 XIncludeFile #PB_Compiler_FilePath + "GlUIFlutterEdit.pbi"
 
 ; ----------------------------------------------------------------------------
@@ -1705,7 +1743,7 @@ Procedure NeonF_Badge(X.f, Y.f, Text.s, Style.i = #NEONF_BADGE_PRIMARY)
   EndIf
   Protected *f.GLFont = *Neon_FontSmall : If Not *f : *f = *Neon_FontUI : EndIf
   Protected tw.f = Neon_S(16.0), lh.f = Neon_S(14.0)
-  If *f : tw = GetGLTextWidth(*f, Text) : lh = *f\LineHeight : EndIf
+  If *f : tw = Neon_TextWidth(*f, Text) : lh = *f\LineHeight : EndIf
   Protected h.f = nfMax(lh + Neon_S(6.0), Neon_S(20.0))
   Protected w.f = nfMax(tw + Neon_S(14.0), h)
   NeonF_RoundRect(X, Y, w, h, h * 0.5, bgR, bgG, bgB, 1.0)
@@ -1727,6 +1765,8 @@ Procedure.b NeonF_Button(X.f, Y.f, W.f, H.f, Label.s, Style.i = #NEONF_BTN_FILLE
     nfZone(X, Y, W, H, hotKey)
   EndIf
 
+  nfSay(#NEONF_ROLE_BUTTON, Label, X, Y, W, H, hotKey, nfSayIf(Bool(Not Enabled), #NEONF_IS_DISABLED))
+  If Label = "" : nfSayIcon(Icon) : EndIf
   Protected keyStr.s = "nfbtn:" + Str(hotKey)
   Protected hover.f = Neon_Animate(keyStr, Bool(over), 18.0, 0.0)
   Protected pressed.b = Bool(over And Neon_MouseDown)
@@ -1815,7 +1855,7 @@ Procedure.b NeonF_Button(X.f, Y.f, W.f, H.f, Label.s, Style.i = #NEONF_BTN_FILLE
     Else
       Protected gap.f = Neon_S(7.0)
       Protected fitIco.s = Neon_FitText(*f, Label, nfMax(W - Neon_S(20.0) - icoS - gap, Neon_S(8.0)))
-      Protected twIco.f = 0.0 : If *f : twIco = GetGLTextWidth(*f, fitIco) : EndIf
+      Protected twIco.f = 0.0 : If *f : twIco = Neon_TextWidth(*f, fitIco) : EndIf
       Protected grpW.f = icoS + gap + twIco
       Protected gx.f = X + (W - grpW) * 0.5
       NeonF_Icon(Icon, gx + icoS * 0.5, Y + H * 0.5, icoS, fgR, fgG, fgB, fgA)
@@ -1836,7 +1876,7 @@ Procedure.b NeonF_FAB(X.f, Y.f, Size.f, Icon.i, Label.s = "", Enabled.b = #True)
   Protected w.f = Size, h.f = Size
   Protected rad.f = Neon_S(*T\RadiusLarge)
   If Label <> ""
-    Protected tw.f = Neon_S(48.0) : If *f : tw = GetGLTextWidth(*f, Label) : EndIf
+    Protected tw.f = Neon_S(48.0) : If *f : tw = Neon_TextWidth(*f, Label) : EndIf
     w = Size + tw + Neon_S(16.0)
   EndIf
 
@@ -1845,6 +1885,8 @@ Procedure.b NeonF_FAB(X.f, Y.f, Size.f, Icon.i, Label.s = "", Enabled.b = #True)
   If Enabled And Not NeonF_OverlayBlocksMouse()
     nfZone(X, Y, w, h, hotKey)
   EndIf
+  nfSay(#NEONF_ROLE_BUTTON, Label, X, Y, w, h, hotKey, nfSayIf(Bool(Not Enabled), #NEONF_IS_DISABLED))
+  If Label = "" : nfSayIcon(Icon) : EndIf
   Protected keyStr.s = "nffab:" + Str(hotKey)
   Protected hover.f = Neon_Animate(keyStr, Bool(over), 18.0, 0.0)
   Protected clicked.b = Bool(over And Neon_MouseClicked)
@@ -1889,6 +1931,8 @@ Procedure.b NeonF_IconButton(X.f, Y.f, Size.f, Icon.i, Selected.b = #False, Styl
   If Enabled And Not NeonF_OverlayBlocksMouse()
     nfZone(X, Y, Size, Size, hotKey)
   EndIf
+  nfSay(#NEONF_ROLE_BUTTON, "", X, Y, Size, Size, hotKey, nfSayIf(Bool(Not Enabled), #NEONF_IS_DISABLED) | nfSayIf(Selected, #NEONF_IS_SELECTED))
+  nfSayIcon(Icon)
   Protected keyStr.s = "nfib:" + Str(hotKey)
   Protected hover.f = Neon_Animate(keyStr, Bool(over), 18.0, 0.0)
   Protected clicked.b = Bool(over And Neon_MouseClicked)
@@ -1945,7 +1989,7 @@ Procedure.b NeonF_Switch(ID.i, X.f, Y.f, *State.Integer, Label.s = "", Enabled.b
   Protected hitW.f = trackW
   Protected *f.GLFont = *Neon_FontUI
   Protected lh.f = Neon_S(16.0) : If *f : lh = *f\LineHeight : EndIf
-  If Label <> "" And *f : hitW + Neon_S(12.0) + GetGLTextWidth(*f, Label) : EndIf
+  If Label <> "" And *f : hitW + Neon_S(12.0) + Neon_TextWidth(*f, Label) : EndIf
 
   Protected hotKey.i = Neon_HotKey(23, ID, 0)
   Protected over.b = Bool(Enabled And nfCanHit(X, Y, hitW, trackH))
@@ -1960,6 +2004,7 @@ Procedure.b NeonF_Switch(ID.i, X.f, Y.f, *State.Integer, Label.s = "", Enabled.b
   EndIf
 
   Protected isOn.f = Bool(*State\i <> 0)
+  nfSay(#NEONF_ROLE_CHECK, Label, X, Y, hitW, trackH, hotKey, nfSayIf(Bool(Not Enabled), #NEONF_IS_DISABLED) | nfSayIf(isOn, #NEONF_IS_CHECKED))
   Protected anim.f = Neon_Animate("nfsw:" + Str(ID), isOn, 20.0, isOn)
   Protected hover.f = Neon_Animate("nfswh:" + Str(ID), Bool(over), 18.0, 0.0)
 
@@ -2013,7 +2058,7 @@ Procedure.b NeonF_Checkbox(ID.i, X.f, Y.f, *State.Integer, Label.s = "", Enabled
   Protected *f.GLFont = *Neon_FontUI
   Protected lh.f = Neon_S(16.0) : If *f : lh = *f\LineHeight : EndIf
   Protected hitW.f = rowH
-  If Label <> "" And *f : hitW + Neon_S(8.0) + GetGLTextWidth(*f, Label) : EndIf
+  If Label <> "" And *f : hitW + Neon_S(8.0) + Neon_TextWidth(*f, Label) : EndIf
 
   Protected hotKey.i = Neon_HotKey(24, ID, 0)
   Protected over.b = Bool(Enabled And nfCanHit(X, Y, hitW, rowH))
@@ -2028,6 +2073,7 @@ Procedure.b NeonF_Checkbox(ID.i, X.f, Y.f, *State.Integer, Label.s = "", Enabled
   EndIf
 
   Protected isOn.f = Bool(*State\i <> 0)
+  nfSay(#NEONF_ROLE_CHECK, Label, X, Y, hitW, rowH, hotKey, nfSayIf(Bool(Not Enabled), #NEONF_IS_DISABLED) | nfSayIf(isOn, #NEONF_IS_CHECKED))
   Protected anim.f = Neon_Animate("nfcb:" + Str(ID), isOn, 22.0, isOn)
   Protected hover.f = Neon_Animate("nfcbh:" + Str(ID), Bool(over), 18.0, 0.0)
   Protected bx.f = X + (rowH - boxS) * 0.5, by.f = Y + (rowH - boxS) * 0.5
@@ -2066,7 +2112,7 @@ Procedure.b NeonF_Radio(ID.i, X.f, Y.f, Value.i, *Selected.Integer, Label.s = ""
   Protected *f.GLFont = *Neon_FontUI
   Protected lh.f = Neon_S(16.0) : If *f : lh = *f\LineHeight : EndIf
   Protected hitW.f = rowH
-  If Label <> "" And *f : hitW + Neon_S(8.0) + GetGLTextWidth(*f, Label) : EndIf
+  If Label <> "" And *f : hitW + Neon_S(8.0) + Neon_TextWidth(*f, Label) : EndIf
 
   Protected hotKey.i = Neon_HotKey(25, ID, Value)
   Protected over.b = Bool(Enabled And nfCanHit(X, Y, hitW, rowH))
@@ -2081,6 +2127,7 @@ Procedure.b NeonF_Radio(ID.i, X.f, Y.f, Value.i, *Selected.Integer, Label.s = ""
   EndIf
 
   Protected isOn.f = Bool(*Selected\i = Value)
+  nfSay(#NEONF_ROLE_RADIO, Label, X, Y, hitW, rowH, hotKey, nfSayIf(Bool(Not Enabled), #NEONF_IS_DISABLED) | nfSayIf(isOn, #NEONF_IS_SELECTED))
   Protected anim.f = Neon_Animate("nfrad:" + Str(hotKey), isOn, 22.0, isOn)
   Protected hover.f = Neon_Animate("nfradh:" + Str(hotKey), Bool(over), 18.0, 0.0)
   Protected cx.f = X + rowH * 0.5, cy.f = Y + rowH * 0.5
@@ -2131,6 +2178,10 @@ Procedure.b NeonF_Slider(ID.i, X.f, Y.f, W.f, H.f, *Value.Float, MinVal.f = 0.0,
   Protected changed.b = #False
   Protected norm.f = nfClamp((*Value\f - MinVal) / (MaxVal - MinVal), 0.0, 1.0)
 
+  Protected asked.f
+  If Enabled And nfAskedNum(hotKey, @asked)
+    *Value\f = nfClamp(asked, MinVal, MaxVal) : norm = (*Value\f - MinVal) / (MaxVal - MinVal) : changed = #True
+  EndIf
   If Enabled
     If over And Neon_MouseClicked
       nfDragSliderID = ID
@@ -2157,6 +2208,8 @@ Procedure.b NeonF_Slider(ID.i, X.f, Y.f, W.f, H.f, *Value.Float, MinVal.f = 0.0,
   ElseIf nfDragSliderID = ID
     nfDragSliderID = 0
   EndIf
+  nfSay(#NEONF_ROLE_SLIDER, Label, X, Y, W, H, hotKey, nfSayIf(Bool(Not Enabled), #NEONF_IS_DISABLED))
+  nfSayRange(*Value\f, MinVal, MaxVal, (MaxVal - MinVal) * 0.05)
 
   Protected dragging.b = Bool(nfDragSliderID = ID)
   Protected hover.f = Neon_Animate("nfslh:" + Str(ID), Bool(over Or dragging), 18.0, 0.0)
@@ -2205,7 +2258,7 @@ Procedure.b NeonF_Chip(ID.i, X.f, Y.f, Label.s, Selected.b = #False, Closable.b 
   Protected *T.NeonFTheme = @NeonF_Theme
   Protected *f.GLFont = *Neon_FontSmall : If Not *f : *f = *Neon_FontUI : EndIf
   Protected lh.f = Neon_S(14.0), tw.f = Neon_S(40.0)
-  If *f : lh = *f\LineHeight : tw = GetGLTextWidth(*f, Label) : EndIf
+  If *f : lh = *f\LineHeight : tw = Neon_TextWidth(*f, Label) : EndIf
 
   Protected h.f = Neon_S(32.0)
   Protected rad.f = Neon_S(*T\RadiusSmall)
@@ -2225,6 +2278,8 @@ Procedure.b NeonF_Chip(ID.i, X.f, Y.f, Label.s, Selected.b = #False, Closable.b 
     If Closable : nfZone(closeX, closeY, closeS, closeS, Neon_HotKey(28, ID, 1)) : EndIf
   EndIf
 
+  nfSay(#NEONF_ROLE_CHECK, Label, X, Y, w, h, hotKey, nfSayIf(Bool(Not Enabled), #NEONF_IS_DISABLED) | nfSayIf(Selected, #NEONF_IS_CHECKED))
+  If Closable : nfSay(#NEONF_ROLE_BUTTON, NeonF_WordRemove + " " + Label, closeX, closeY, closeS, closeS, Neon_HotKey(28, ID, 1), nfSayIf(Bool(Not Enabled), #NEONF_IS_DISABLED)) : EndIf
   Protected keyStr.s = "nfch:" + Str(ID)
   Protected hover.f = Neon_Animate(keyStr, Bool(over), 18.0, 0.0)
   Protected clicked.b = Bool(over And Neon_MouseClicked)
@@ -2308,6 +2363,7 @@ Procedure.i NeonF_Segmented(ID.i, X.f, Y.f, W.f, H.f, Options.s, Selected.i, Ena
       nfZone(sx, Y, segW, H, hotKey)
     EndIf
     If over And Neon_MouseClicked : result = i : EndIf
+    nfSay(#NEONF_ROLE_TAB, lbl, sx, Y, segW, H, hotKey, nfSayIf(Bool(Not Enabled), #NEONF_IS_DISABLED) | nfSayIf(Bool(i = Selected), #NEONF_IS_SELECTED)) : nfSayPlace(i + 1, count)
 
     Protected hv.f = Neon_Animate("nfsegh:" + Str(hotKey), Bool(over), 18.0, 0.0)
     If Enabled And hv > 0.005 And i <> Selected
@@ -2326,7 +2382,7 @@ Procedure.i NeonF_Segmented(ID.i, X.f, Y.f, W.f, H.f, Options.s, Selected.i, Ena
     If i = Selected
       fr = *T\OnSecondaryContR : fg = *T\OnSecondaryContG : fb = *T\OnSecondaryContB
       Protected fitCheck.s = Neon_FitText(*f, lbl, segW - Neon_S(28.0))
-      Protected tw.f = 0.0 : If *f : tw = GetGLTextWidth(*f, fitCheck) : EndIf
+      Protected tw.f = 0.0 : If *f : tw = Neon_TextWidth(*f, fitCheck) : EndIf
       Protected totalW.f = tw + Neon_S(16.0)
       Protected startX.f = sx + (segW - totalW) * 0.5
       NeonF_Icon(#NEONF_ICON_CHECK, startX + Neon_S(5.0), Y + H * 0.5, Neon_S(11.0), fr, fg, fb, alpha)
@@ -2350,6 +2406,8 @@ Procedure NeonF_LinearProgress(X.f, Y.f, W.f, H.f, Value.f = -1.0)
   Protected *T.NeonFTheme = @NeonF_Theme
   If H <= 0.0 : H = Neon_S(6.0) : EndIf
   Protected rad.f = H * 0.5
+  nfSay(#NEONF_ROLE_PROGRESS, "", X, Y, W, H, 0, #NEONF_IS_READONLY)
+  If Value >= 0.0 : nfSayRange(Round(nfClamp(Value, 0.0, 1.0) * 100.0, #PB_Round_Nearest), 0.0, 100.0, 1.0) : EndIf
   NeonF_RoundRect(X, Y, W, H, rad, *T\SurfaceHighestR, *T\SurfaceHighestG, *T\SurfaceHighestB, 1.0)
   If Value >= 0.0
     Protected v.f = nfClamp(Value, 0.0, 1.0)
@@ -2377,6 +2435,8 @@ Procedure NeonF_CircularProgress(CX.f, CY.f, Radius.f, Value.f = -1.0, Thickness
   nfEnsureTheme()
   Protected *T.NeonFTheme = @NeonF_Theme
   If Thickness <= 0.0 : Thickness = nfMax(Radius * 0.22, Neon_S(3.0)) : EndIf
+  nfSay(#NEONF_ROLE_PROGRESS, "", CX - Radius, CY - Radius, Radius * 2.0, Radius * 2.0, 0, #NEONF_IS_READONLY)
+  If Value >= 0.0 : nfSayRange(Round(nfClamp(Value, 0.0, 1.0) * 100.0, #PB_Round_Nearest), 0.0, 100.0, 1.0) : EndIf
   NeonF_Ring(CX, CY, Radius, Thickness, *T\SurfaceHighestR, *T\SurfaceHighestG, *T\SurfaceHighestB, 0.75)
   If Value >= 0.0
     Protected v.f = nfClamp(Value, 0.0, 1.0)
@@ -2417,8 +2477,11 @@ Procedure.b NeonF_TextField(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = ""
 
   Protected padX.f = Neon_S(14.0)
   Protected room.f = nfMax(W - padX * 2.0 - Neon_S(2.0), 1.0)
+  nbKeepBegin(X, W)
   Protected submitted.b = nfEditLine(ID, *S, *Text, *CaretPos, *f, X + padX, room, mask, over, over, zone, Enabled)
+  nbKeepEnd()
   Protected focused.b = nfEdFocused
+  nfSayInput(Label, Placeholder, X, Y, W, H, zone, *Text\s, Enabled, blocked, ObscureText)
 
   ; Draw field surface & focus ring
   Protected focAnim.f = Neon_Animate("nftff:" + key, Bool(focused), 18.0, Bool(focused))
@@ -2468,7 +2531,7 @@ Procedure.b NeonF_TextField(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = ""
       Neon_Text(*fs, X + padX, Y + Neon_S(5.0), Label, lr, lg, lb, alpha)
       ty = Y + Neon_S(7.0) + slh
     Else
-      Protected lw.f = 0.0 : If *fs : lw = GetGLTextWidth(*fs, Label) : EndIf
+      Protected lw.f = 0.0 : If *fs : lw = Neon_TextWidth(*fs, Label) : EndIf
       NeonF_RoundRect(X + padX - Neon_S(4.0), Y - slh * 0.55, lw + Neon_S(8.0), slh + Neon_S(2.0), Neon_S(3.0),
                       *T\SurfaceLowR, *T\SurfaceLowG, *T\SurfaceLowB, 1.0)
       Neon_Text(*fs, X + padX, Y - slh * 0.5, Label, lr, lg, lb, alpha)
@@ -2476,7 +2539,7 @@ Procedure.b NeonF_TextField(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = ""
   EndIf
 
   nfScissorPush(X + Neon_S(3.0), Y + Neon_S(2.0), W - Neon_S(6.0), H - Neon_S(4.0))
-  nfEditLineDraw(*S, *f, X + padX, ty, lh, alpha, Placeholder, 0.65 * alpha)
+  nbKeepBegin(X, W) : nfEditLineDraw(*S, *f, X + padX, ty, lh, alpha, Placeholder, 0.65 * alpha) : nbKeepEnd()
   nfScissorPop()
   ProcedureReturn submitted
 EndProcedure
@@ -2524,6 +2587,7 @@ Procedure.i NeonF_TabBar(ID.i, X.f, Y.f, W.f, H.f, Labels.s, Active.i, Style.i =
     over = nfCanHit(tx, Y, tabW, H)
     If Not NeonF_OverlayBlocksMouse() : nfZone(tx, Y, tabW, H, hotKey) : EndIf
     If over And Neon_MouseClicked : result = i : EndIf
+    nfSay(#NEONF_ROLE_TAB, lbl, tx, Y, tabW, H, hotKey, nfSayIf(Bool(i = Active), #NEONF_IS_SELECTED)) : nfSayPlace(i + 1, count)
 
     Protected hv.f = Neon_Animate("nftabh:" + Str(hotKey), Bool(over), 18.0, 0.0)
     If hv > 0.005 And i <> Active
@@ -2703,6 +2767,7 @@ Procedure NeonF_ListBegin(ID.i, X.f, Y.f, W.f, H.f, RowH.f, *Top.Integer, CardSt
   nfListTop = nfSmoothTop(key, *Top\i)
 
   NeonF_Card(X, Y, W, H, "", CardStyle, 1.5, Neon_S(NeonF_Theme\RadiusMedium))
+  nfSayBegin(#NEONF_ROLE_LIST, "", X, Y, W, H)
   nfScissorPush(X + pad, Y + pad, W - Neon_S(14.0) - pad, innerH)
 EndProcedure
 
@@ -2717,6 +2782,11 @@ Procedure.b NeonF_ListItem(Label.s, Subtitle.s = "", Selected.b = #False, Badge.
   Protected innerH.f = nfListH - pad * 2.0
   Protected rowY.f = innerY + (idx - nfListTop) * nfListRowH
   Protected visRows.i = nfMax(Int(innerH / nfListRowH), 1), firstRow.i = *nfListTopPtr\i
+  If nfAccOn And idx >= firstRow - 1 And idx <= firstRow + visRows
+    nfSay(#NEONF_ROLE_LISTITEM, nfSayJoin(Label, Subtitle, Badge), nfListX + pad, rowY, nfListW - pad * 2.0 - Neon_S(12.0), nfListRowH, Neon_HotKey(33, nfListID, idx),
+          nfSayIf(Selected, #NEONF_IS_SELECTED))
+    If nfListLazy >= 0 : nfSayPlace(idx + 1, nfListLazy) : Else : nfSayPlace(idx + 1, nfListCount(Str(nfListID))) : EndIf
+  EndIf
   If nfListLazy < 0 And (idx = firstRow - 1 Or idx = firstRow + visRows)
     nfHideRow(nfListX + pad, rowY, nfListW - pad * 2.0 - Neon_S(12.0), nfListRowH, Neon_HotKey(33, nfListID, idx),
               "list" + Str(nfListID), *nfListTopPtr, firstRow + Bool(idx > firstRow) * 2 - 1)
@@ -2755,7 +2825,7 @@ Procedure.b NeonF_ListItem(Label.s, Subtitle.s = "", Selected.b = #False, Badge.
   Protected badgeReserve.f = 0.0
   If Badge <> ""
     Protected bw.f = Neon_S(20.0)
-    If *fs : bw = nfMax(GetGLTextWidth(*fs, Badge) + Neon_S(14.0), Neon_S(20.0)) : EndIf
+    If *fs : bw = nfMax(Neon_TextWidth(*fs, Badge) + Neon_S(14.0), Neon_S(20.0)) : EndIf
     badgeReserve = bw + Neon_S(10.0)
     Protected bh.f = nfMax(slh + Neon_S(6.0), Neon_S(20.0))
     NeonF_Badge(rowX + rowW - bw - Neon_S(8.0), rowY + (nfListRowH - bh) * 0.5, Badge, #NEONF_BADGE_TONAL)
@@ -2778,6 +2848,7 @@ EndProcedure
 Procedure NeonF_ListEnd()
   If Not nfListInside : ProcedureReturn : EndIf
   nfScissorPop()
+  nfSayEnd()
   If nfListLazy >= 0 : nfListRow = nfListLazy : nfListLazy = -1 : EndIf
   nfListCount(Str(nfListID)) = nfListRow
   Protected pad.f = Neon_S(6.0)
@@ -2859,6 +2930,9 @@ Procedure.b NeonF_Dropdown(ID.i, X.f, Y.f, W.f, H.f, Options.s, *Selected.Intege
     isOpen = Bool(nfDrop\Open And nfDrop\ID = ID)
   EndIf
 
+  nfSay(#NEONF_ROLE_COMBO, Label, X, Y, W, H, hotKey, nfSayIf(Bool(Not Enabled), #NEONF_IS_DISABLED) | #NEONF_IS_READONLY | #NEONF_IS_EXPANDABLE | nfSayIf(isOpen, #NEONF_IS_EXPANDED),
+        StringField(Options, *Selected\i + 1, "|"), isOpen)
+
   ; Keep geometry fresh while open so NeonF_OverlayEnd draws the popup in the right place
   If isOpen
     nfDrop\Seen = #True
@@ -2891,7 +2965,7 @@ Procedure.b NeonF_Dropdown(ID.i, X.f, Y.f, W.f, H.f, Options.s, *Selected.Intege
   Protected slh.f = Neon_S(12.0) : If *fs : slh = *fs\LineHeight : EndIf
 
   If Label <> ""
-    Protected lw.f = 0.0 : If *fs : lw = GetGLTextWidth(*fs, Label) : EndIf
+    Protected lw.f = 0.0 : If *fs : lw = Neon_TextWidth(*fs, Label) : EndIf
     NeonF_RoundRect(X + Neon_S(10.0), Y - slh * 0.55, lw + Neon_S(8.0), slh + Neon_S(2.0), Neon_S(3.0),
                     *T\SurfaceLowR, *T\SurfaceLowG, *T\SurfaceLowB, 1.0)
     Neon_Text(*fs, X + Neon_S(14.0), Y - slh * 0.5, Label,
@@ -2936,6 +3010,7 @@ Procedure.b NeonF_DialogBegin(ID.i, Title.s, W.f = -1.0, H.f = -1.0, Subtitle.s 
   NeonF_RoundRect(dx, dy, dw, dh, rad, *T\SurfaceHighR, *T\SurfaceHighG, *T\SurfaceHighB, openAnim)
   NeonF_RoundBorder(dx, dy, dw, dh, rad, Neon_S(1.0), *T\OutlineVarR, *T\OutlineVarG, *T\OutlineVarB, 0.5 * openAnim)
 
+  nfAccNextHelp = Subtitle : nfSayBegin(#NEONF_ROLE_DIALOG, Title, dx, dy, dw, dh, #True)
   Protected *fb.GLFont = *Neon_FontBold : If Not *fb : *fb = *Neon_FontUI : EndIf
   Protected *fs.GLFont = *Neon_FontSmall : If Not *fs : *fs = *Neon_FontUI : EndIf
   Protected pad.f = Neon_S(24.0)
@@ -2950,6 +3025,7 @@ Procedure.b NeonF_DialogBegin(ID.i, Title.s, W.f = -1.0, H.f = -1.0, Subtitle.s 
 EndProcedure
 
 Procedure NeonF_DialogEnd()
+  If nfDialogOpen : nfSayEnd() : EndIf
   nfDialogOpen = #False
 EndProcedure
 
@@ -3029,6 +3105,7 @@ Procedure nfDropFlush()
     Protected *f.GLFont = *Neon_FontUI
     Protected lh.f = Neon_S(16.0) : If *f : lh = *f\LineHeight : EndIf
     Protected i.i, ry.f, opt.s, overRow.b, isSel.b
+    nfSayBegin(#NEONF_ROLE_LIST, "", popX, popY, popW, popH, #True)
     For i = 0 To vis - 1
       Protected idx.i = nfDrop\Scroll + i
       If idx >= count : Break : EndIf
@@ -3038,6 +3115,9 @@ Procedure nfDropFlush()
       If overRow And moved : nfDrop\Hi = idx : EndIf
       isSel = Bool(nfDrop\Selected And nfDrop\Selected\i = idx)
       nfZone(popX + pad, ry, popW - pad * 2.0, rowH, Neon_HotKey(35, nfDrop\ID, idx))
+      nfSay(#NEONF_ROLE_LISTITEM, opt, popX + pad, ry, popW - pad * 2.0, rowH, Neon_HotKey(35, nfDrop\ID, idx), nfSayIf(isSel, #NEONF_IS_SELECTED), "", #True)
+      nfSayPlace(idx + 1, count)
+      If nfDrop\Hi = idx And Not overRow : nfAccMarked(opt) : EndIf
 
       If isSel
         NeonF_RoundRect(popX + pad, ry + Neon_S(1.0), popW - pad * 2.0, rowH - Neon_S(2.0), Neon_S(*T\RadiusSmall),
@@ -3066,13 +3146,15 @@ Procedure nfDropFlush()
         nfDrop\Open = #False
       EndIf
     Next
+    nfSayEnd()
   EndIf
 EndProcedure
 
 Procedure NeonF_OverlayEnd()
   nfEnsureTheme()
   If nfScissorDepth > 0 : nfScissorDepth = 0 : Neon_ScissorClear() : EndIf   ; a clip begun and never ended goes with its frame
-  nfPageHold = #False : nfViewDepth = 0
+  nfPageHold = #False : nfViewDepth = 0 : nfAccDepth = 0
+  While nbKeepDepth > 0 : nbKeepEnd() : Wend
   nfClockTicked = #False
   nfDialogBlockLast = nfDialogBlock
   nfDialogBlock = #False
@@ -3081,6 +3163,7 @@ Procedure NeonF_OverlayEnd()
   nfOverlayFlushPro()
   nfViewFlush()
   nfHostFlush()
+  nfAccBuild()
   nfFrameEndExtra()
   nfNavWant = #False : NeonF_KeyShift = #False : NeonF_RightClicked = #False
   nfScrollPrev = nfScrollNow : nfScrollNow = ""

@@ -22,6 +22,7 @@ The optional curved Material-style UI kit (chapter 12 introduces it). Include it
 | Global | Meaning |
 |---|---|
 | `NeonF_Theme` | the active `NeonFTheme` palette and corner-radius tokens; initialised to the dark theme on first use |
+| `NeonF_KeyShift` | Shift is held for this frame's key or click. The keyboard is asked as well, so a host needs it only for a pad or a replay; set it after `Neon_ChromeBeginFrame`, as `Neon_KeyCtrl`. `NeonF_OverlayEnd` clears it |
 | `NeonF_LogOn` | `#True` while curved primitives are being recorded into `NeonF_Log()` |
 | `NeonF_Log()` | list of `NeonFLogEntry` records captured between `NeonF_LogStart` and `NeonF_LogStop` |
 | `NeonF_DialogX`, `NeonF_DialogY`, `NeonF_DialogW`, `NeonF_DialogH` | the animated bounding rectangle of the dialog currently open inside `NeonF_DialogBegin` / `NeonF_DialogEnd`, in canvas units |
@@ -75,7 +76,7 @@ Returns `#True` when an open dropdown popup or modal dialog (or a `GlUIChrome` m
 
 ### NeonF_OverlayEnd
 
-Call once near the end of each frame (before `Neon_ChromeEndFrame`) to render any open `NeonF_Dropdown` popup on top of all other widgets, handle its scrolling and outside-click dismissal, and update overlay blocking flags for the next frame.
+Call once near the end of each frame (before `Neon_ChromeEndFrame`) to draw what lies on top of all other widgets - an open dropdown, suggestions, the snackbar, a tooltip, the focus halo -, handle its keys, scrolling and outside-click dismissal, and update overlay blocking flags for the next frame. It also ends what the frame began and left open: a clip, a layout container.
 
 ## Themes
 
@@ -225,7 +226,7 @@ Draws an anti-aliased circular progress ring centred at `CX`, `CY`. Pass `Value`
 
 ### NeonF_TextField
 
-Draws a curved single-line text input in `#NEONF_FIELD_OUTLINED` (with focus ring and floating top label) or `#NEONF_FIELD_FILLED` (top-rounded fill and active bottom bar). Supports click-to-caret placement, horizontal scrolling, blinking caret, `Ctrl+A`/`C`/`X`/`V`, `Home`/`End`/`Left`/`Right`, `Backspace`/`Delete`, `Escape` and `Neon_ChromeBeginNav` submission. Passing `ObscureText = #True` masks displayed characters with bullets while editing the real text in `*Text\s` and disables `Ctrl+C`/`Ctrl+X` clipboard copying. Returns `#True` when `Return` is pressed.
+Draws a curved single-line text input in `#NEONF_FIELD_OUTLINED` (with focus ring and floating top label) or `#NEONF_FIELD_FILLED` (top-rounded fill and active bottom bar). It scrolls sideways to its caret, which a click places. Shift with the arrows, `Home` or `End`, Shift with a click, and dragging select a part of the text, `Ctrl+A` all of it; typing, `Backspace`, `Delete` and `Ctrl+V` replace what is selected. `Ctrl+X` cuts the selection, `Ctrl+C` copies it (the whole text when nothing is selected). `Ctrl+Z` takes back, `Ctrl+Y` or `Ctrl+Shift+Z` brings again: a run of typing is one step, up to 100 steps are kept for each input, and a text the program sets ends them. `Escape` leaves the field. `*CaretPos` is optional: with it the program reads and sets the caret. `ObscureText = #True` masks the displayed characters with bullets while the real text in `*Text\s` is edited, copies and cuts nothing, and keeps no undo history. `ID` has to be a number no other text input of the program uses. Returns `#True` when `Return` is pressed.
 
 ### NeonF_TabBar
 
@@ -233,7 +234,7 @@ Draws a horizontal tab bar from `"|"`-separated `Labels` with either a sliding e
 
 ### NeonF_Dropdown
 
-Draws a curved selector field showing the active item from `"|"`-separated `Options`. Clicking opens an elevated rounded popup rendered by `NeonF_OverlayEnd` (with wheel scrolling for long lists and Escape/outside-click dismissal). Updates `*Selected\i` and returns `#True` when the selection changes.
+Draws a curved selector field showing the active item from `"|"`-separated `Options`. Clicking opens an elevated rounded popup rendered by `NeonF_OverlayEnd`, scrolled by the wheel when it is long. While it is open Up, Down, `Home` and `End` move the marked option, Return or Space takes it, and Escape or a click outside closes it. Updates `*Selected\i` and returns `#True` when the selection changes.
 
 ### NeonF_ScrollBarV
 
@@ -323,7 +324,7 @@ Finishes the popup menu started by `NeonF_PopupBegin` and records its measured h
 
 ### NeonF_SearchBar
 
-Draws a pill-shaped Material 3 search bar with a leading search icon, single-line editing on `*Query`, an automatic trailing clear button when non-empty and an optional `"|"`-separated `Suggestions` list filtered live in a floating popup rendered by `NeonF_OverlayEnd`. Returns `#True` when Return is pressed.
+Draws a pill-shaped Material 3 search bar with a leading search icon, single-line editing on `*Query` (selection, undo and sideways scrolling as `NeonF_TextField`) and an automatic trailing clear button when non-empty. The optional `"|"`-separated `Suggestions` are filtered live in a floating popup rendered by `NeonF_OverlayEnd`: Up and Down mark one, Return or a click takes it, Escape closes the popup, and the wheel scrolls it past six. Returns `#True` when Return is pressed or a suggestion is taken.
 
 ### NeonF_Stepper
 
@@ -357,15 +358,15 @@ Draws an inline curved alert banner in `Style` (`#NEONF_BADGE_*`) with a leading
 
 ### NeonF_RangeSlider
 
-Draws a two-thumb curved slider updating `*Low\f` and `*High\f` within `MinVal` to `MaxVal` without crossing, dragging the nearer thumb smoothly even outside the track. Returns `#True` when either end changed.
+Draws a two-thumb curved slider updating `*Low\f` and `*High\f` within `MinVal` to `MaxVal` without crossing, dragging the nearer thumb smoothly even outside the track. Returns `#True` when either end changed. With the keyboard's or a pad's focus, Left and Right move one end and a press changes to the other.
 
 ### NeonF_TextArea
 
-Draws a curved multi-line text input editing `#LF$`-separated lines in `*Text`, supporting click-to-line/column caret placement, Return newlines, `Ctrl+A`/`C`/`X`/`V`, vertical mouse-wheel scrolling and a vertical pill scrollbar (`*ScrollLine`). Returns `#True` when text changed.
+Draws a curved multi-line text input editing `#LF$`-separated lines in `*Text`. With `Wrap = #True` (the default) a line longer than the box goes on below it, broken at spaces; with `Wrap = #False` it stays one line and the view scrolls sideways to the caret. Up, Down, `Page Up` and `Page Down` keep the caret's column, `Home` and `End` go to the ends of the line as it is shown, with Ctrl to the ends of the text. Selection, the clipboard and undo are as in `NeonF_TextField`. The mouse wheel and the vertical pill scrollbar move the view and leave the caret where it is; the next key brings the view back to it. `*ScrollLine\i` is the first visible line, counting wrapped lines. Returns `#True` when text changed.
 
 ### NeonF_SpinBox
 
-Draws a pill numeric stepper (`- [ value ] +`) updating `*Value\f` in steps of `StepVal` clamped to `MinVal`..`MaxVal` with `Decimals` displayed digits and mouse-wheel support. Returns `#True` when changed.
+Draws a pill numeric stepper (`- [ value ] +`) updating `*Value\f` in steps of `StepVal` clamped to `MinVal`..`MaxVal` with `Decimals` displayed digits and mouse-wheel support. The number can be typed: a click on it selects it, Return or leaving it takes it, rounded to `Decimals` and brought into the range; Escape, or a text that is no number, keeps the old value. `ID` is shared with the text inputs, so it has to differ from theirs. Returns `#True` when changed.
 
 ### NeonF_DatePicker
 
@@ -373,11 +374,11 @@ Draws a curved Gregorian calendar card updating `*Year\i`, `*Month\i` and `*Day\
 
 ### NeonF_TimePicker
 
-Draws a curved Material 3 time picker with clickable hour/minute digital pills, AM/PM toggle (when `Use24H` is `#False`) and an interactive circular clock dial updating `*Hour\i` (0..23) and `*Minute\i` (0..59). Returns `#True` when the time changed.
+Draws a curved Material 3 time picker with clickable hour/minute digital pills, AM/PM toggle (when `Use24H` is `#False`) and an interactive circular clock dial updating `*Hour\i` (0..23) and `*Minute\i` (0..59). With the keyboard's or a pad's focus on the dial, Left and Right turn it by one. Returns `#True` when the time changed.
 
 ### NeonF_ColorPicker
 
-Draws a curved GPU-rendered HSV colour picker with a smooth 2D Saturation-Value square, a rainbow Hue bar, an optional checkerboard Alpha bar (when `*A` is non-zero), a live swatch and a hex readout. Updates `*R`, `*G`, `*B` (and `*A`) in 0..1 and returns `#True` when changed.
+Draws a curved GPU-rendered HSV colour picker with a smooth 2D Saturation-Value square, a rainbow Hue bar, an optional checkerboard Alpha bar (when `*A` is non-zero), a live swatch and a hex readout. Updates `*R`, `*G`, `*B` (and `*A`) in 0..1 and returns `#True` when changed. With the keyboard's or a pad's focus, the arrows move along the part that has it.
 
 ### NeonF_ExpansionHeight
 
@@ -393,7 +394,7 @@ Closes the rounded clip and finishes the expansion tile started by `NeonF_Expans
 
 ### NeonF_TableBegin
 
-Begins a curved data table with `"|"`-separated `Columns`, clickable sortable column headers (`*SortCol\i`, `*SortAsc\i`), mouse-wheel vertical scrolling (`*ScrollTop\i`) and clipping for `NeonF_TableRow` calls. Returns `#True` when the user clicked a header to change sort order.
+Begins a curved data table with `"|"`-separated `Columns`, clickable sortable column headers (`*SortCol\i`, `*SortAsc\i`), mouse-wheel vertical scrolling (`*ScrollTop\i`) and clipping for `NeonF_TableRow` calls. `Widths` gives the columns' relative widths, `"|"`-separated: `"3|1|1"` makes the first three times as wide as the others; without it they are equal. Returns `#True` when the user clicked a header to change sort order.
 
 ### NeonF_TableRow
 
@@ -425,7 +426,7 @@ Pushes a left-to-right wrapping auto-layout container onto the layout stack that
 
 ### NeonF_LayoutNext
 
-Computes the next item's canvas position `(*OutX\f, *OutY\f)` from the current layout container on top of the stack and advances the layout cursor by `ItemW`, `ItemH` and the container's gap.
+Computes the next item's canvas position `(*OutX\f, *OutY\f)` from the current layout container on top of the stack and advances the layout cursor by `ItemW`, `ItemH` and the container's gap. In a `NeonF_LayoutGrid` it gives the next cell's corner.
 
 ### NeonF_LayoutSpace
 
@@ -433,11 +434,11 @@ Advances the current layout container's cursor by `Amount` extra canvas units (h
 
 ### NeonF_LayoutEnd
 
-Pops the innermost layout container pushed by `NeonF_LayoutRow`, `NeonF_LayoutColumn`, `NeonF_LayoutWrap`, `NeonF_LayoutFlexBegin` or `NeonF_LayoutGrid`.
+Pops the innermost layout container pushed by `NeonF_LayoutRow`, `NeonF_LayoutColumn`, `NeonF_LayoutWrap`, `NeonF_LayoutFlexBegin` or `NeonF_LayoutGrid`. All five nest in one another. `NeonF_OverlayEnd` drops a container that was never ended.
 
 ### NeonF_LayoutFlexBegin
 
-Pushes a Flutter-style flex container onto the layout stack supporting `Align` (`#NEONF_ALIGN_START`, `_CENTER`, `_END`, `_SPACE_BETWEEN`, `_SPACE_EVENLY`), `TotalItems`, `Vertical`, `Gap`, `Pad` and fixed-size accounting (`TotalFixed`). Pair with `NeonF_LayoutNext` or `NeonF_LayoutExpanded` and close with `NeonF_LayoutEnd`.
+Pushes a Flutter-style flex container onto the layout stack supporting `Align` (`#NEONF_ALIGN_START`, `_CENTER`, `_END`, `_SPACE_BETWEEN`, `_SPACE_EVENLY`), `Vertical`, `Gap` and `Pad`. The container cannot know its items beforehand: `TotalItems` is how many there will be, and `TotalFixed` the sum of the widths (heights when `Vertical`) of those that have a size of their own. Place these with `NeonF_LayoutNext`, and share out what is left with `NeonF_LayoutExpanded`, for which `Align` should be `#NEONF_ALIGN_START`. Close with `NeonF_LayoutEnd`.
 
 ### NeonF_LayoutExpanded
 
@@ -471,7 +472,7 @@ Draws Material 3 helper text or red error text below a field rectangle `(X, Y, W
 
 ### NeonF_ValidatedField
 
-Combines `NeonF_TextField` with live validation feedback: draws an error border when `ErrorText` is non-empty, enforces `MaxLen` (when greater than 0), optionally masks password characters (`ObscureText`), and renders helper/error captions and character count via `NeonF_FieldDecorate`. Returns `#True` when Return is pressed.
+Combines `NeonF_TextField` with live validation feedback: draws an error border when `ErrorText` is non-empty or the text is longer than `MaxLen` (when greater than 0; the text is not cut), optionally masks password characters (`ObscureText`), and renders helper/error captions and character count via `NeonF_FieldDecorate`. Returns `#True` when Return is pressed.
 
 ### NeonF_SwitchTile
 
@@ -483,7 +484,7 @@ Begins a curved collapsible tree view inside a `NeonF_Card` of `CardStyle` with 
 
 ### NeonF_TreeNode
 
-Draws one indented tree row at `Depth` with a clickable disclosure chevron when `HasChildren` is `#True` (toggling `*Expanded\i`), optional `Icon` (`#NEONF_ICON_*`) and `Selected` pill highlight. Returns `#True` on the frame the row body is clicked.
+Draws one indented tree row at `Depth` with a clickable disclosure chevron when `HasChildren` is `#True` (toggling `*Expanded\i`), optional `Icon` (`#NEONF_ICON_*`) and `Selected` pill highlight. Returns `#True` on the frame the row body is clicked. With the keyboard's or a pad's focus, Right opens the branch and Left closes it.
 
 ### NeonF_TreeEnd
 
@@ -491,15 +492,15 @@ Closes the tree view clip, records the total visible row count for next frame's 
 
 ### NeonF_SplitView
 
-Draws a draggable two-pane splitter across `(X, Y, W, H)` divided at `*Ratio\f` (clamped between `MinRatio` and `MaxRatio`), horizontal by default or top/bottom when `Vertical` is `#True`. Populates `NeonF_Split1X/Y/W/H` and `NeonF_Split2X/Y/W/H`, and returns `#True` while the divider is dragged.
+Draws a draggable two-pane splitter across `(X, Y, W, H)` divided at `*Ratio\f` (clamped between `MinRatio` and `MaxRatio`), horizontal by default or top/bottom when `Vertical` is `#True`. Populates `NeonF_Split1X/Y/W/H` and `NeonF_Split2X/Y/W/H`, and returns `#True` while the divider is dragged. With the keyboard's or a pad's focus, the arrows move the divider.
 
 ### NeonF_ReorderBegin
 
-Begins a drag-to-reorder curved list over `Count` rows of height `RowH` at `(X, Y, W, H)`. Emit each row with `NeonF_ReorderItem` and finish with `NeonF_ReorderEnd`.
+Begins a drag-to-reorder curved list over `Count` rows of height `RowH` at `(X, Y, W, H)`. Rows that do not fit are scrolled to by the wheel, the scrollbar, or by holding the dragged row at the top or bottom edge. Emit each row with `NeonF_ReorderItem` and finish with `NeonF_ReorderEnd`.
 
 ### NeonF_ReorderItem
 
-Draws one draggable row at `Index` with a leading grip handle, `Label` and optional `Subtitle`. Dropping the row onto a different slot writes the source and target indices to `*FromIdx\i` and `*ToIdx\i` and returns `#True`.
+Draws one draggable row at `Index` with a leading grip handle, `Label` and optional `Subtitle`. Dropping the row onto a different slot writes the source and target indices to `*FromIdx\i` and `*ToIdx\i` and returns `#True`. With the keyboard's or a pad's focus, a press picks the row up, Up and Down move it one place at a time (each reported the same way), and a second press puts it down.
 
 ### NeonF_ReorderEnd
 
@@ -507,7 +508,7 @@ Ends the reorderable list started by `NeonF_ReorderBegin` and draws a live float
 
 ### NeonF_DismissibleRow
 
-Draws a curved list card that can be swiped horizontally (by dragging left or right) to reveal a coloured action pill (`ActionLabel`, `ActionStyle`), or snapped back smoothly with a spring on release. Returns `#True` once when dragged past the dismiss threshold.
+Draws a curved list card that can be swiped horizontally (by dragging left or right) to reveal a coloured action pill (`ActionLabel`, `ActionStyle`), or snapped back smoothly with a spring on release. With the keyboard's or a pad's focus, a press reveals the action and a second one does it; Delete does it at once. Returns `#True` once when dragged past the dismiss threshold or done by key.
 
 ### NeonF_Shimmer
 
@@ -519,7 +520,7 @@ Draws a row of `MaxStars` interactive vector stars at `(X, Y)` of diameter `Star
 
 ### NeonF_ComboBox
 
-Draws an editable text field paired with a trailing dropdown chevron and a live-filtered `"|"`-separated `Options` suggestion popup rendered by `NeonF_OverlayEnd`. Returns `#True` when the user submits with Return or picks an option.
+Draws an editable text field with a trailing chevron and a popup of the `"|"`-separated `Options`, rendered by `NeonF_OverlayEnd`. Typing opens it with the options that contain the text; the chevron or Down opens it with all of them. Up and Down mark an option, Return or a click takes it, Escape or the chevron closes the popup, and the wheel scrolls it past seven. Returns `#True` when Return is pressed or an option is taken; a clicked option is reported by the next call.
 
 ### NeonF_FocusHalo
 
@@ -527,7 +528,7 @@ Draws a rounded Material 3 focus ring around the currently keyboard- or pad-focu
 
 ### NeonF_KeyboardNav
 
-Advances `Neon_ChromeBeginNav` focus traversal from keyboard `Tab` / `Shift+Tab` (when no text field owns the keyboard), wrapping smoothly around interactive hot zones and triggering `NeonF_FocusHalo` visibility.
+Call once a frame after `Neon_ChromeBeginFrame`, and after setting `Neon_KeyCtrl`. `Tab` and `Shift+Tab` move the focus from control to control, wrapping round; Return or Space presses the control that has it, the arrows work sliders, the pickers, split bars and tree branches, and `NeonF_FocusHalo` shows where it is. A text input reached by `Tab` takes the keyboard, and Return and Space are its own while it has it. The focus stays until the mouse is moved or pressed. A frame the host drives itself with `Neon_ChromeBeginNav` is left alone.
 
 ### NeonF_FontsInit
 

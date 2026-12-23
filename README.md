@@ -537,7 +537,7 @@ mix both in the same window.
   `NeonF_ThemeFromSeed(R, G, B, Dark)` derive a full Material 3 colour scheme (`NeonFTheme`) from any seed colour;
   `NeonF_FontsInit` / `NeonF_Text` provide a 5-role Material 3 typography scale; `NeonF_Ease` and `NeonF_Spring`
   supply Flutter easing curves and sub-stepped harmonic spring motion.
-- **Full widget kit (`GlUIFlutter.pbi` auto-includes `GlUIFlutterNav.pbi`, `GlUIFlutterExtra.pbi` and `GlUIFlutterPro.pbi`):**
+- **Full widget kit (`GlUIFlutter.pbi` auto-includes `GlUIFlutterEdit.pbi`, `GlUIFlutterNav.pbi`, `GlUIFlutterExtra.pbi` and `GlUIFlutterPro.pbi`):**
   - *Surfaces & buttons:* `NeonF_Card`, `NeonF_GlassCard`, `NeonF_Divider`, `NeonF_Badge`, `NeonF_Shimmer`,
     `NeonF_Button` (with leading icons & `#NEONF_BTN_DANGER`), `NeonF_FAB`, `NeonF_IconButton`
   - *Selection & inputs:* `NeonF_Switch`, `NeonF_SwitchTile`, `NeonF_Checkbox`, `NeonF_Radio`, `NeonF_Slider`,
@@ -555,6 +555,8 @@ mix both in the same window.
     `NeonF_Carousel`, and `NeonF_LayoutRow` / `Column` / `Wrap` / `FlexBegin` / `Expanded` / `Grid` / `GridNext` /
     `Next` / `Space` / `End`.
   Call `NeonF_OverlayEnd()` before `Neon_ChromeEndFrame()`, and `NeonF_Shutdown()` before closing the OpenGL context.
+- **Text editing & keyboard:** every text input selects by keys and by dragging, with undo and redo; `NeonF_TextArea` wraps at
+  words; `NeonF_SpinBox` takes a typed number; `NeonF_KeyboardNav` works the whole kit without a mouse (`Tab`, Return, arrows).
 - **Gallery & check:** `examples/FlutterGallery.pb` showcases all 6 screens of widgets, pickers, overlays, 42 icons,
   frosted glass, HUD mirroring, pro widgets and coexistence with standard `GlUIChrome`. `python tools/flutter_ui_check.py`
   proves the shader, FBO pixels, all widgets, overlays, layout math, typography, spring physics, HUD mirroring, pad

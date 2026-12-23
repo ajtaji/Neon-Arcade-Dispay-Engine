@@ -196,6 +196,13 @@ Structure nfDropdownState
   Scroll.i
   Changed.b
   ChangedID.i
+  Hi.i                 ; the marked option (-1 = none)
+  PtrX.f : PtrY.f
+  Shown.b
+EndStructure
+
+Structure nfScissorRect
+  X.f : Y.f : W.f : H.f
 EndStructure
 
 Structure nfClipRect
@@ -212,16 +219,20 @@ Global nfLocColorA.l = -1, nfLocColorB.l = -1, nfLocExtra.l = -1
 Global nfLocCenter.l = -1, nfLocClipRect.l = -1, nfLocClipRadius.l = -1, nfLocTex.l = -1
 Global Dim nfClipStack.nfClipRect(7)
 Global nfClipDepth.i = 0
+Global Dim nfScissorStack.nfScissorRect(31)
+Global nfScissorDepth.i = 0
 Global nfGlassTex.l = 0, nfGlassW.i = 0, nfGlassH.i = 0
 
 Declare.b nfNavBlocksMouse()
 Declare nfOverlayFlushNav()
+Declare nfResetEdit()
 Declare nfResetNav()
 Declare nfResetExtra()
 Declare.b nfProBlocksMouse()
 Declare nfOverlayFlushPro()
 Declare nfResetPro()
 Declare nfShutdownPro()
+Declare nfFrameEndExtra()
 
 Global Dim nfRipples.nfRipple(15)
 Global nfClock.f = 0.0
@@ -233,6 +244,7 @@ Global nfDialogOpen.b = #False
 Global nfDialogBlock.b = #False
 Global nfDialogID.i = 0
 Global nfDrop.nfDropdownState
+nfDrop\Hi = -1
 Global nfDropBlockLast.b = #False
 Global nfDialogBlockLast.b = #False
 
@@ -242,7 +254,6 @@ Global nfListX.f, nfListY.f, nfListW.f, nfListH.f, nfListRowH.f
 Global nfListRow.i = 0, nfListTop.i = 0
 Global *nfListTopPtr.Integer = 0
 Global NewMap nfListCount.i()
-Global NewMap nfTextScroll.f()
 
 ; ----------------------------------------------------------------------------
 ; INTERNAL MATH & COLOR HELPERS
@@ -784,12 +795,12 @@ Procedure NeonF_Reset()
   nfDialogOpen = #False : nfDialogBlock = #False : nfDialogID = 0
   NeonF_DialogX = 0.0 : NeonF_DialogY = 0.0 : NeonF_DialogW = 0.0 : NeonF_DialogH = 0.0
   NeonF_SheetX = 0.0 : NeonF_SheetY = 0.0 : NeonF_SheetW = 0.0 : NeonF_SheetH = 0.0
-  nfDrop\Open = #False : nfDrop\ID = 0 : nfDrop\Scroll = 0 : nfDrop\Changed = #False : nfDrop\ChangedID = 0
+  nfDrop\Open = #False : nfDrop\ID = 0 : nfDrop\Scroll = 0 : nfDrop\Changed = #False : nfDrop\ChangedID = 0 : nfDrop\Hi = -1
   nfDropBlockLast = #False : nfDialogBlockLast = #False
-  nfClipDepth = 0
+  nfClipDepth = 0 : nfScissorDepth = 0
   nfListInside = #False
   ClearMap(nfListCount())
-  ClearMap(nfTextScroll())
+  nfResetEdit()
   nfResetNav()
   nfResetExtra()
   nfResetPro()
@@ -965,6 +976,35 @@ Procedure NeonF_Segment(X1.f, Y1.f, X2.f, Y2.f, Thickness.f, R.f, G.f, B.f, A.f 
              R, G, B, A, X1 - cx, Y1 - cy, X2 - cx, Y2 - cy, halfTh, 0.0, 0.0, 0.0)
 EndProcedure
 
+; Straight clips, nested: a clip is what is left of it inside the one around it, and ending it gives that one
+; back. (Neon_ScissorSet / Clear hold a single rectangle.)
+Procedure nfScissorPush(X.f, Y.f, W.f, H.f)
+  Protected x2.f = X + nfMax(W, 0.0), y2.f = Y + nfMax(H, 0.0), p.i
+  If nfScissorDepth > 0
+    p = nfScissorDepth - 1 : If p > 31 : p = 31 : EndIf
+    X = nfMax(X, nfScissorStack(p)\X) : x2 = nfMin(x2, nfScissorStack(p)\X + nfScissorStack(p)\W)
+    Y = nfMax(Y, nfScissorStack(p)\Y) : y2 = nfMin(y2, nfScissorStack(p)\Y + nfScissorStack(p)\H)
+  EndIf
+  W = nfMax(x2 - X, 0.0) : H = nfMax(y2 - Y, 0.0)
+  If nfScissorDepth <= 31
+    nfScissorStack(nfScissorDepth)\X = X : nfScissorStack(nfScissorDepth)\Y = Y
+    nfScissorStack(nfScissorDepth)\W = W : nfScissorStack(nfScissorDepth)\H = H
+  EndIf
+  nfScissorDepth + 1
+  Neon_ScissorSet(X, Y, W, H)
+EndProcedure
+
+Procedure nfScissorPop()
+  If nfScissorDepth <= 0 : ProcedureReturn : EndIf
+  nfScissorDepth - 1
+  If nfScissorDepth = 0
+    Neon_ScissorClear()
+  Else
+    Protected p.i = nfScissorDepth - 1 : If p > 31 : p = 31 : EndIf
+    Neon_ScissorSet(nfScissorStack(p)\X, nfScissorStack(p)\Y, nfScissorStack(p)\W, nfScissorStack(p)\H)
+  EndIf
+EndProcedure
+
 ; True rounded-rectangle clipping (up to 8 nested levels).
 ; Uses smooth analytical SDF clipping on every NeonF_ draw (works even on
 ; stencil-less FBOs), plus OpenGL stencil masking when the target has stencil
@@ -993,7 +1033,7 @@ Procedure NeonF_ClipRoundBegin(X.f, Y.f, W.f, H.f, Radius.f)
   nfClipStack(nfClipDepth)\UsedStencil = useSt
   nfClipDepth + 1
 
-  Neon_ScissorSet(cx, cy, cw, ch)
+  nfScissorPush(cx, cy, cw, ch)
 
   If useSt
     If nfClipDepth = 1
@@ -1036,16 +1076,14 @@ Procedure NeonF_ClipRoundEnd()
   EndIf
 
   nfClipDepth - 1
+  nfScissorPop()
   If nfClipDepth > 0
-    Protected p.i = nfClipDepth - 1
-    Neon_ScissorSet(nfClipStack(p)\X, nfClipStack(p)\Y, nfClipStack(p)\W, nfClipStack(p)\H)
     If useSt
       glStencilFunc_(#GL_EQUAL, nfClipDepth, $FF)
       glStencilOp_(#GL_KEEP, #GL_KEEP, #GL_KEEP)
     EndIf
   Else
     If useSt : glDisable_(#GL_STENCIL_TEST) : EndIf
-    Neon_ScissorClear()
   EndIf
 EndProcedure
 
@@ -1425,6 +1463,8 @@ Procedure.b nfCanHit(x.f, y.f, w.f, h.f)
   If NeonF_OverlayBlocksMouse() : ProcedureReturn #False : EndIf
   ProcedureReturn Neon_Hit(x, y, w, h)
 EndProcedure
+
+XIncludeFile #PB_Compiler_FilePath + "GlUIFlutterEdit.pbi"
 
 ; ----------------------------------------------------------------------------
 ; SURFACES, DIVIDERS & BADGES
@@ -2201,145 +2241,22 @@ Procedure.b NeonF_TextField(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = ""
   Protected *f.GLFont = *Neon_FontUI
   Protected *fs.GLFont = *Neon_FontSmall : If Not *fs : *fs = *f : EndIf
 
-  Protected submitted.b = #False
-  Protected focused.b = Bool(Enabled And Neon_FocusID = ID)
-  Protected over.b = Bool(Enabled And nfCanHit(X, Y, W, H))
-  Protected shown.b = #False, placeAt.b = #False
-  Protected key.s = Str(ID), scroll.f = 0.0
-
-  ; Tag 9 matches GlUIChrome's Neon_ChromeBeginNav Return-on-activate rule
-  If Enabled And Not NeonF_OverlayBlocksMouse()
-    Neon_HotZone(X, Y, W, H, Neon_HotKey(9, ID, 0))
-  EndIf
-
-  If Enabled And Neon_MouseClicked And Not NeonF_OverlayBlocksMouse()
-    If over
-      Neon_FocusID = ID : focused = #True : shown = #True : placeAt = #True
-    ElseIf focused
-      Neon_FocusID = 0 : focused = #False
-    EndIf
-    If Neon_TextAllID = ID : Neon_TextAllID = 0 : EndIf
-  EndIf
-  If Not focused And Neon_TextAllID = ID : Neon_TextAllID = 0 : EndIf
-  If focused And Neon_CaretFocusID <> ID : Neon_CaretFocusID = ID : shown = #True : EndIf
-  If Not focused And Neon_CaretFocusID = ID : Neon_CaretFocusID = 0 : EndIf
-
-  Protected caret.i = Len(*Text\s)
-  If *CaretPos
-    caret = *CaretPos\i
-    If caret > Len(*Text\s) : caret = Len(*Text\s) : EndIf
-    If caret < 0 : caret = 0 : EndIf
-  EndIf
-  If FindMapElement(nfTextScroll(), key) : scroll = nfTextScroll() : EndIf
-
-  Protected maskCh.s = Chr($2022)
-  If ObscureText And *f
-    If GLFontGlyphState(*f, $2022) <> #GLF_RESIDENT : maskCh = "*" : EndIf
-  EndIf
-  Protected dispText.s = *Text\s
-  If ObscureText And *Text\s <> "" : dispText = LSet("", Len(*Text\s), maskCh) : EndIf
-
-  Protected padX.f = Neon_S(14.0)
-  If placeAt And *CaretPos And *f
-    Protected px.f = Neon_MX - (X + padX) + scroll, before.f = 0.0, upTo.f, ci.i
-    caret = Len(*Text\s)
-    For ci = 1 To Len(*Text\s)
-      upTo = GetGLTextWidth(*f, Left(dispText, ci))
-      If px < (before + upTo) * 0.5 : caret = ci - 1 : Break : EndIf
-      before = upTo
-    Next
-  EndIf
-
-  If focused
-    Neon_CaretPhase + Neon_DeltaTime * 3.4
-    Protected all.b = Bool(Neon_TextAllID = ID), paste.s
-    If Neon_KeyCtrl And Neon_KeyCode
-      Select Neon_KeyCode
-        Case #PB_Shortcut_A
-          Neon_TextAllID = ID : all = #True : caret = Len(*Text\s) : Neon_KeyCode = 0 : shown = #True
-        Case #PB_Shortcut_C
-          If Not ObscureText : SetClipboardText(*Text\s) : EndIf
-          Neon_KeyCode = 0
-        Case #PB_Shortcut_X
-          If all And Not ObscureText : SetClipboardText(*Text\s) : *Text\s = "" : caret = 0 : Neon_TextAllID = 0 : all = #False : shown = #True : EndIf
-          Neon_KeyCode = 0
-        Case #PB_Shortcut_V
-          paste = Neon_ClipboardLine()
-          If all : *Text\s = "" : caret = 0 : Neon_TextAllID = 0 : all = #False : EndIf
-          *Text\s = Left(*Text\s, caret) + paste + Mid(*Text\s, caret + 1) : caret + Len(paste)
-          Neon_KeyCode = 0 : Neon_CaretPhase = 0.0 : shown = #True
-      EndSelect
-      Neon_KeyChar = 0
-    EndIf
-    If all And (Neon_KeyCode = #PB_Shortcut_Back Or Neon_KeyCode = #PB_Shortcut_Delete)
-      *Text\s = "" : caret = 0 : Neon_TextAllID = 0 : all = #False : Neon_KeyCode = 0 : shown = #True
-    EndIf
-    If all And Neon_KeyChar >= 32 And Neon_KeyChar <> 127
-      *Text\s = "" : caret = 0 : Neon_TextAllID = 0 : all = #False
-    EndIf
-    If all And Neon_KeyCode
-      Select Neon_KeyCode
-        Case #PB_Shortcut_Left, #PB_Shortcut_Right, #PB_Shortcut_Home, #PB_Shortcut_End : Neon_TextAllID = 0 : all = #False
-      EndSelect
-    EndIf
-    Select Neon_KeyCode
-      Case #PB_Shortcut_Back, #PB_Shortcut_Delete, #PB_Shortcut_Left, #PB_Shortcut_Right, #PB_Shortcut_Home, #PB_Shortcut_End
-        shown = #True
-    EndSelect
-    Select Neon_KeyCode
-      Case #PB_Shortcut_Back
-        If caret > 0 : *Text\s = Left(*Text\s, caret - 1) + Mid(*Text\s, caret + 1) : caret - 1 : EndIf
-        Neon_KeyCode = 0
-      Case #PB_Shortcut_Delete
-        If caret < Len(*Text\s) : *Text\s = Left(*Text\s, caret) + Mid(*Text\s, caret + 2) : EndIf
-        Neon_KeyCode = 0
-      Case #PB_Shortcut_Left
-        If caret > 0 : caret - 1 : EndIf : Neon_KeyCode = 0
-      Case #PB_Shortcut_Right
-        If caret < Len(*Text\s) : caret + 1 : EndIf : Neon_KeyCode = 0
-      Case #PB_Shortcut_Home
-        caret = 0 : Neon_KeyCode = 0
-      Case #PB_Shortcut_End
-        caret = Len(*Text\s) : Neon_KeyCode = 0
-      Case #PB_Shortcut_Return
-        submitted = #True : Neon_KeyCode = 0
-      Case #PB_Shortcut_Escape
-        Neon_FocusID = 0 : focused = #False : Neon_KeyCode = 0
-    EndSelect
-    If Neon_KeyChar >= 32 And Neon_KeyChar <> 127
-      *Text\s = Left(*Text\s, caret) + Chr(Neon_KeyChar) + Mid(*Text\s, caret + 1)
-      caret + 1 : Neon_KeyChar = 0 : Neon_CaretPhase = 0.0 : shown = #True
-    EndIf
-  EndIf
-  If shown : Neon_CaretMs = ElapsedMilliseconds() : EndIf
-  If focused : Neon_CaretDrawn = #True : EndIf
-  If *CaretPos : *CaretPos\i = caret : EndIf
+  Protected key.s = Str(ID), mask.s = ""
+  Protected *S.nfEditState = nfEditFor(ID, *Text, *CaretPos)
+  Protected blocked.b = nfEditBlocked(ID)
+  Protected over.b = Bool(Enabled And Not blocked And Neon_Hit(X, Y, W, H))
+  Protected zone.i = Neon_HotKey(9, ID, 0)       ; tag 9: Neon_ChromeBeginNav turns ACTIVATE into Return on it
+  If Enabled And Not blocked : Neon_HotZone(X, Y, W, H, zone) : EndIf
 
   If ObscureText
-    If *Text\s <> "" : dispText = LSet("", Len(*Text\s), maskCh) : Else : dispText = "" : EndIf
-  Else
-    dispText = *Text\s
+    mask = Chr($2022)
+    If *f : If GLFontGlyphState(*f, $2022) <> #GLF_RESIDENT : mask = "*" : EndIf : EndIf
   EndIf
 
-  Protected cw.f = 0.0, textW.f = 0.0
-  If *f
-    cw = GetGLTextWidth(*f, Left(dispText, caret))
-    textW = GetGLTextWidth(*f, dispText)
-  EndIf
+  Protected padX.f = Neon_S(14.0)
   Protected room.f = nfMax(W - padX * 2.0 - Neon_S(2.0), 1.0)
-  If Not focused Or textW <= room
-    scroll = 0.0
-  Else
-    If cw - scroll > room : scroll = cw - room : EndIf
-    If cw - scroll < 0.0 : scroll = cw : EndIf
-    If scroll > textW - room : scroll = textW - room : EndIf
-    If scroll < 0.0 : scroll = 0.0 : EndIf
-  EndIf
-  If scroll = 0.0
-    If FindMapElement(nfTextScroll(), key) : DeleteMapElement(nfTextScroll()) : EndIf
-  Else
-    nfTextScroll(key) = scroll
-  EndIf
+  Protected submitted.b = nfEditLine(ID, *S, *Text, *CaretPos, *f, X + padX, room, mask, over, over, zone, Enabled)
+  Protected focused.b = nfEdFocused
 
   ; Draw field surface & focus ring
   Protected focAnim.f = Neon_Animate("nftff:" + key, Bool(focused), 18.0, Bool(focused))
@@ -2396,21 +2313,9 @@ Procedure.b NeonF_TextField(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = ""
     EndIf
   EndIf
 
-  Neon_ScissorSet(X + Neon_S(3.0), Y + Neon_S(2.0), W - Neon_S(6.0), H - Neon_S(4.0))
-  If focused And Neon_TextAllID = ID And *Text\s <> "" And *f
-    NeonF_RoundRect(X + padX - Neon_S(2.0) - scroll, ty, textW + Neon_S(4.0), lh, Neon_S(3.0),
-                    *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 0.30)
-  EndIf
-  If *Text\s = "" And Placeholder <> ""
-    Neon_Text(*f, X + padX, ty, Placeholder, *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB, 0.65 * alpha)
-  Else
-    Neon_Text(*f, X + padX - scroll, ty, dispText, *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB, alpha)
-  EndIf
-  If focused And Neon_CaretOn()
-    NeonF_RoundRect(X + padX + cw - scroll, ty, Neon_S(1.8), lh, Neon_S(0.9),
-                    *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 1.0)
-  EndIf
-  Neon_ScissorClear()
+  nfScissorPush(X + Neon_S(3.0), Y + Neon_S(2.0), W - Neon_S(6.0), H - Neon_S(4.0))
+  nfEditLineDraw(*S, *f, X + padX, ty, lh, alpha, Placeholder, 0.65 * alpha)
+  nfScissorPop()
   ProcedureReturn submitted
 EndProcedure
 
@@ -2633,7 +2538,7 @@ Procedure NeonF_ListBegin(ID.i, X.f, Y.f, W.f, H.f, RowH.f, *Top.Integer, CardSt
   nfListTop = *Top\i
 
   NeonF_Card(X, Y, W, H, "", CardStyle, 1.5, Neon_S(NeonF_Theme\RadiusMedium))
-  Neon_ScissorSet(X + pad, Y + pad, W - Neon_S(14.0) - pad, innerH)
+  nfScissorPush(X + pad, Y + pad, W - Neon_S(14.0) - pad, innerH)
 EndProcedure
 
 Procedure.b NeonF_ListItem(Label.s, Subtitle.s = "", Selected.b = #False, Badge.s = "")
@@ -2702,7 +2607,7 @@ EndProcedure
 
 Procedure NeonF_ListEnd()
   If Not nfListInside : ProcedureReturn : EndIf
-  Neon_ScissorClear()
+  nfScissorPop()
   nfListCount(Str(nfListID)) = nfListRow
   Protected pad.f = Neon_S(6.0)
   Protected visible.i = nfMax(Int((nfListH - pad * 2.0) / nfListRowH), 1)
@@ -2734,6 +2639,8 @@ Procedure.b NeonF_Dropdown(ID.i, X.f, Y.f, W.f, H.f, Options.s, *Selected.Intege
       nfDrop\Open = #False
     Else
       nfDrop\Open = #True : nfDrop\ID = ID : nfDrop\Scroll = 0
+      nfDrop\Hi = -1 : If Neon_NavOn : nfDrop\Hi = *Selected\i : EndIf      ; opened by a key or a pad: start at the choice
+      nfDrop\PtrX = Neon_MX : nfDrop\PtrY = Neon_MY : nfDrop\Shown = #False
     EndIf
     isOpen = Bool(nfDrop\Open And nfDrop\ID = ID)
   EndIf
@@ -2832,14 +2739,9 @@ EndProcedure
 ; ----------------------------------------------------------------------------
 ; DEFERRED OVERLAY FLUSH (Call once near end of frame before Neon_ChromeEndFrame)
 ; ----------------------------------------------------------------------------
-Procedure NeonF_OverlayEnd()
-  nfEnsureTheme()
+Procedure nfDropFlush()
   Protected *T.NeonFTheme = @NeonF_Theme
-  nfClockTicked = #False
-  nfDialogBlockLast = nfDialogBlock
-  nfDialogBlock = #False
   nfDropBlockLast = #False
-
   If nfDrop\Open
     Protected count.i = CountString(nfDrop\Options, "|") + 1
     Protected rowH.f = Neon_S(34.0)
@@ -2856,10 +2758,29 @@ Procedure NeonF_OverlayEnd()
     Protected popW.f = nfDrop\W
     Protected rad.f = Neon_S(*T\RadiusMedium)
 
-    If Neon_KeyCode = #PB_Shortcut_Escape
-      nfDrop\Open = #False : Neon_KeyCode = 0
-      ProcedureReturn
+    ; Up, Down, Home and End move the mark, Return or Space takes it, Escape closes.
+    Protected take.b = #False, was.i = nfDrop\Hi
+    If nfDrop\Hi >= count : nfDrop\Hi = count - 1 : EndIf
+    Select Neon_KeyCode
+      Case #PB_Shortcut_Escape
+        nfDrop\Open = #False : Neon_KeyCode = 0
+        ProcedureReturn
+      Case #PB_Shortcut_Down
+        If nfDrop\Hi < 0 And nfDrop\Selected : nfDrop\Hi = nfDrop\Selected\i : ElseIf nfDrop\Hi < count - 1 : nfDrop\Hi + 1 : EndIf
+        Neon_KeyCode = 0
+      Case #PB_Shortcut_Up
+        If nfDrop\Hi < 0 And nfDrop\Selected : nfDrop\Hi = nfDrop\Selected\i : ElseIf nfDrop\Hi > 0 : nfDrop\Hi - 1 : EndIf
+        Neon_KeyCode = 0
+      Case #PB_Shortcut_Home : nfDrop\Hi = 0 : Neon_KeyCode = 0
+      Case #PB_Shortcut_End  : nfDrop\Hi = count - 1 : Neon_KeyCode = 0
+      Case #PB_Shortcut_Return, #PB_Shortcut_Space
+        If nfDrop\Hi >= 0 : take = #True : Neon_KeyCode = 0 : Neon_KeyChar = 0 : EndIf
+    EndSelect
+    If nfDrop\Hi >= 0 And (nfDrop\Hi <> was Or nfDrop\Shown = #False)
+      If nfDrop\Hi < nfDrop\Scroll : nfDrop\Scroll = nfDrop\Hi : EndIf
+      If nfDrop\Hi >= nfDrop\Scroll + vis : nfDrop\Scroll = nfDrop\Hi - vis + 1 : EndIf
     EndIf
+    nfDrop\Shown = #True
 
     Protected overPop.b = Neon_Hit(popX, popY, popW, popH)
     Protected overTrigger.b = Neon_Hit(nfDrop\X, nfDrop\Y, nfDrop\W, nfDrop\H)
@@ -2883,6 +2804,9 @@ Procedure NeonF_OverlayEnd()
     NeonF_RoundRect(popX, popY, popW, popH, rad, *T\SurfaceContR, *T\SurfaceContG, *T\SurfaceContB, 1.0)
     NeonF_RoundBorder(popX, popY, popW, popH, rad, Neon_S(1.0), *T\OutlineVarR, *T\OutlineVarG, *T\OutlineVarB, 0.7)
 
+    Protected moved.b = Bool(Abs(Neon_MX - nfDrop\PtrX) > 0.5 Or Abs(Neon_MY - nfDrop\PtrY) > 0.5)
+    nfDrop\PtrX = Neon_MX : nfDrop\PtrY = Neon_MY
+
     Protected *f.GLFont = *Neon_FontUI
     Protected lh.f = Neon_S(16.0) : If *f : lh = *f\LineHeight : EndIf
     Protected i.i, ry.f, opt.s, overRow.b, isSel.b
@@ -2892,13 +2816,15 @@ Procedure NeonF_OverlayEnd()
       ry = popY + pad + i * rowH
       opt = StringField(nfDrop\Options, idx + 1, "|")
       overRow = Neon_Hit(popX + pad, ry, popW - pad * 2.0, rowH)
+      If overRow And moved : nfDrop\Hi = idx : EndIf
       isSel = Bool(nfDrop\Selected And nfDrop\Selected\i = idx)
       Neon_HotZone(popX + pad, ry, popW - pad * 2.0, rowH, Neon_HotKey(35, nfDrop\ID, idx))
 
       If isSel
         NeonF_RoundRect(popX + pad, ry + Neon_S(1.0), popW - pad * 2.0, rowH - Neon_S(2.0), Neon_S(*T\RadiusSmall),
                         *T\SecondaryContR, *T\SecondaryContG, *T\SecondaryContB, 1.0)
-      ElseIf overRow
+      EndIf
+      If nfDrop\Hi = idx
         NeonF_RoundRect(popX + pad, ry + Neon_S(1.0), popW - pad * 2.0, rowH - Neon_S(2.0), Neon_S(*T\RadiusSmall),
                         *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB, 0.10)
       EndIf
@@ -2911,7 +2837,7 @@ Procedure NeonF_OverlayEnd()
         NeonF_Icon(#NEONF_ICON_CHECK, popX + popW - pad - Neon_S(14.0), ry + rowH * 0.5, Neon_S(12.0), fr, fg, fb)
       EndIf
 
-      If overRow And Neon_MouseClicked And nfDrop\Selected
+      If ((overRow And Neon_MouseClicked) Or (take And nfDrop\Hi = idx)) And nfDrop\Selected
         If nfDrop\Selected\i <> idx
           nfDrop\Selected\i = idx
           nfDrop\Changed = #True
@@ -2922,9 +2848,19 @@ Procedure NeonF_OverlayEnd()
       EndIf
     Next
   EndIf
+EndProcedure
 
+Procedure NeonF_OverlayEnd()
+  nfEnsureTheme()
+  If nfScissorDepth > 0 : nfScissorDepth = 0 : Neon_ScissorClear() : EndIf   ; a clip begun and never ended goes with its frame
+  nfClockTicked = #False
+  nfDialogBlockLast = nfDialogBlock
+  nfDialogBlock = #False
+  nfDropFlush()
   nfOverlayFlushNav()
   nfOverlayFlushPro()
+  nfFrameEndExtra()
+  nfNavWant = #False : NeonF_KeyShift = #False
 EndProcedure
 
 ; Auto-include navigation, overlay, picker, data, layout and pro sub-modules

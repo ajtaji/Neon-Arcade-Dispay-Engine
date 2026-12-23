@@ -39,19 +39,9 @@ Structure nfPopupState
   BlockLast.b
 EndStructure
 
-Structure nfSearchPopState
-  Active.b
-  ID.i
-  X.f : Y.f : W.f
-  Suggestions.s
-  *Query.String
-  BlockLast.b
-EndStructure
-
 Global nfSnack.nfSnackState
 Global nfTip.nfTooltipState
 Global nfPop.nfPopupState
-Global nfSearchPop.nfSearchPopState
 
 Global nfDrawerOpen.b = #False
 Global nfDrawerBlock.b = #False
@@ -79,7 +69,7 @@ Procedure nfResetNav()
   nfSnack\Active = #False : nfSnack\ActionFired = #False
   nfTip\Pending = #False : nfTip\HoverKey = "" : nfTip\HoverTime = 0.0
   nfPop\Open = #False : nfPop\ID = 0 : nfPop\Inside = #False : nfPop\BlockLast = #False : nfPop\MeasuredH = 0.0
-  nfSearchPop\Active = #False : nfSearchPop\BlockLast = #False
+  nfSuggestReset(@nfSearchPop)
   nfDrawerOpen = #False : nfDrawerBlock = #False : nfDrawerBlockLast = #False : nfDrawerJustOpened = #False : *nfDrawerOpenPtr = 0
   ClearMap(nfDrawerPrevOpen())
   nfSheetOpen = #False : nfSheetBlock = #False : nfSheetBlockLast = #False : *nfSheetOpenPtr = 0
@@ -529,101 +519,67 @@ Procedure.b NeonF_SearchBar(ID.i, X.f, Y.f, W.f, H.f, *Query.String, Placeholder
   nfEnsureTheme()
   Protected *T.NeonFTheme = @NeonF_Theme
   Protected rad.f = H * 0.5
-  Protected focused.b = Bool(Neon_FocusID = ID)
+  Protected picked.b = nfSuggestKeys(@nfSearchPop, ID, 6)
+  If nfSearchPop\Picked And nfSearchPop\ID = ID : nfSearchPop\Picked = #False : picked = #True : EndIf
+  If picked
+    If Neon_FocusID = ID : Neon_FocusID = 0 : EndIf
+    If *CaretPos : *CaretPos\i = Len(*Query\s) : EndIf
+  EndIf
+  Protected blocked.b = nfEditBlocked(ID)
 
   NeonF_RoundRect(X, Y, W, H, rad, *T\SurfaceHighR, *T\SurfaceHighG, *T\SurfaceHighB, 1.0)
+
+  ; Leading search icon
+  NeonF_Icon(#NEONF_ICON_SEARCH, X + Neon_S(20.0), Y + H * 0.5, Neon_S(16.0),
+             *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
+
+  ; Optional trailing clear button: it works while the bar's own suggestions are open
+  Protected clearReserve.f = Neon_S(14.0)
+  If *Query\s <> ""
+    Protected clrS.f = nfMin(H - Neon_S(10.0), Neon_S(28.0)), blockWas.b = nfSearchPop\BlockLast
+    clearReserve = clrS + Neon_S(14.0)
+    If nfSearchPop\ID = ID : nfSearchPop\BlockLast = #False : EndIf
+    If NeonF_IconButton(X + W - clrS - Neon_S(8.0), Y + (H - clrS) * 0.5, clrS, #NEONF_ICON_CLOSE, #False, #NEONF_BTN_TEXT)
+      *Query\s = ""
+      If *CaretPos : *CaretPos\i = 0 : EndIf
+    EndIf
+    nfSearchPop\BlockLast = blockWas
+  EndIf
+
+  ; Inner interactive text area (seamless, no extra outline)
+  Protected ix.f = X + Neon_S(34.0), iw.f = nfMax(W - Neon_S(34.0) - clearReserve, Neon_S(24.0))
+  Protected zone.i = Neon_HotKey(9, ID, 0)
+  If Not blocked : Neon_HotZone(ix, Y, iw, H, zone) : EndIf
+  Protected *f.GLFont = *Neon_FontUI
+  Protected *S.nfEditState = nfEditFor(ID, *Query, *CaretPos)
+  Protected submitted.b = nfEditLine(ID, *S, *Query, *CaretPos, *f, ix + Neon_S(4.0), nfMax(iw - Neon_S(8.0), 1.0), "",
+                                     Bool(Not blocked And Neon_Hit(ix, Y, iw, H)), Neon_Hit(X, Y, W, H), zone, #True)
+  Protected focused.b = nfEdFocused
+
   If focused
     NeonF_RoundBorder(X, Y, W, H, rad, Neon_S(1.6), *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 1.0)
   Else
     NeonF_RoundBorder(X, Y, W, H, rad, Neon_S(1.0), *T\OutlineVarR, *T\OutlineVarG, *T\OutlineVarB, 0.5)
   EndIf
 
-  ; Leading search icon
-  NeonF_Icon(#NEONF_ICON_SEARCH, X + Neon_S(20.0), Y + H * 0.5, Neon_S(16.0),
-             *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
-
-  ; Optional trailing clear button
-  Protected clearReserve.f = Neon_S(14.0)
-  If *Query\s <> ""
-    Protected clrS.f = nfMin(H - Neon_S(10.0), Neon_S(28.0))
-    clearReserve = clrS + Neon_S(14.0)
-    If NeonF_IconButton(X + W - clrS - Neon_S(8.0), Y + (H - clrS) * 0.5, clrS, #NEONF_ICON_CLOSE, #False, #NEONF_BTN_TEXT)
-      *Query\s = ""
-      If *CaretPos : *CaretPos\i = 0 : EndIf
-    EndIf
-  EndIf
-
-  ; Inner interactive text area (seamless, no extra outline)
-  Protected ix.f = X + Neon_S(34.0), iw.f = nfMax(W - Neon_S(34.0) - clearReserve, Neon_S(24.0))
-  Protected over.b = nfCanHit(ix, Y, iw, H)
-  If Not NeonF_OverlayBlocksMouse()
-    Neon_HotZone(ix, Y, iw, H, Neon_HotKey(9, ID, 0))
-  EndIf
-
-  Protected submitted.b = #False, shown.b = #False
-  If Neon_MouseClicked And Not NeonF_OverlayBlocksMouse()
-    If over
-      Neon_FocusID = ID : focused = #True : shown = #True
-    ElseIf focused And Not Neon_Hit(X, Y, W, H)
-      Neon_FocusID = 0 : focused = #False
-    EndIf
-  EndIf
-
-  Protected caret.i = Len(*Query\s)
-  If *CaretPos : caret = *CaretPos\i : If caret > Len(*Query\s) : caret = Len(*Query\s) : ElseIf caret < 0 : caret = 0 : EndIf : EndIf
-
-  If focused
-    Select Neon_KeyCode
-      Case #PB_Shortcut_Back
-        If caret > 0 : *Query\s = Left(*Query\s, caret - 1) + Mid(*Query\s, caret + 1) : caret - 1 : EndIf
-        Neon_KeyCode = 0 : shown = #True
-      Case #PB_Shortcut_Delete
-        If caret < Len(*Query\s) : *Query\s = Left(*Query\s, caret) + Mid(*Query\s, caret + 2) : EndIf
-        Neon_KeyCode = 0 : shown = #True
-      Case #PB_Shortcut_Left
-        If caret > 0 : caret - 1 : EndIf : Neon_KeyCode = 0 : shown = #True
-      Case #PB_Shortcut_Right
-        If caret < Len(*Query\s) : caret + 1 : EndIf : Neon_KeyCode = 0 : shown = #True
-      Case #PB_Shortcut_Home : caret = 0 : Neon_KeyCode = 0 : shown = #True
-      Case #PB_Shortcut_End  : caret = Len(*Query\s) : Neon_KeyCode = 0 : shown = #True
-      Case #PB_Shortcut_Return : submitted = #True : Neon_KeyCode = 0
-      Case #PB_Shortcut_Escape : Neon_FocusID = 0 : focused = #False : Neon_KeyCode = 0
-    EndSelect
-    If Neon_KeyChar >= 32 And Neon_KeyChar <> 127
-      *Query\s = Left(*Query\s, caret) + Chr(Neon_KeyChar) + Mid(*Query\s, caret + 1)
-      caret + 1 : Neon_KeyChar = 0 : shown = #True
-    EndIf
-  EndIf
-  If shown : Neon_CaretMs = ElapsedMilliseconds() : EndIf
-  If focused : Neon_CaretDrawn = #True : EndIf
-  If *CaretPos : *CaretPos\i = caret : EndIf
-
-  Protected *f.GLFont = *Neon_FontUI
   Protected lh.f = Neon_S(16.0) : If *f : lh = *f\LineHeight : EndIf
-  Protected ty.f = Y + (H - lh) * 0.5
-  Neon_ScissorSet(ix, Y + Neon_S(2.0), iw, H - Neon_S(4.0))
-  If *Query\s = ""
-    Neon_Text(*f, ix + Neon_S(4.0), ty, Placeholder, *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB, 0.7)
-  Else
-    Neon_Text(*f, ix + Neon_S(4.0), ty, *Query\s, *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
-  EndIf
-  If focused And Neon_CaretOn()
-    Protected cw.f = 0.0 : If *f : cw = GetGLTextWidth(*f, Left(*Query\s, caret)) : EndIf
-    NeonF_RoundRect(ix + Neon_S(4.0) + cw, ty, Neon_S(1.8), lh, Neon_S(0.9), *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 1.0)
-  EndIf
-  Neon_ScissorClear()
+  nfScissorPush(ix, Y + Neon_S(2.0), iw, H - Neon_S(4.0))
+  nfEditLineDraw(*S, *f, ix + Neon_S(4.0), Y + (H - lh) * 0.5, lh, 1.0, Placeholder, 0.7)
+  nfScissorPop()
 
-  ; Queue live filtered suggestions popup when focused and Suggestions supplied
+  ; The suggestions stay open while the bar has the keyboard; NeonF_OverlayEnd draws them
   If focused And Suggestions <> ""
-    nfSearchPop\Active = #True
-    nfSearchPop\ID = ID
-    nfSearchPop\X = X : nfSearchPop\Y = Y + H + Neon_S(4.0) : nfSearchPop\W = W
-    nfSearchPop\Suggestions = Suggestions
-    nfSearchPop\Query = *Query
-  ElseIf nfSearchPop\Active And nfSearchPop\ID = ID
-    nfSearchPop\Active = #False
+    If nfSearchPop\ID <> ID : nfSuggestReset(@nfSearchPop) : nfSearchPop\ID = ID : EndIf
+    If nfEdChanged : nfSearchPop\Shut = #False : nfSearchPop\Hi = -1 : nfSearchPop\Scroll = 0 : EndIf
+    If submitted : nfSearchPop\Shut = #True : EndIf
+    nfSearchPop\Open = Bool(Not nfSearchPop\Shut)
+    nfSearchPop\X = X : nfSearchPop\Y = Y : nfSearchPop\W = W : nfSearchPop\H = H
+    nfSearchPop\Options = Suggestions
+    nfSearchPop\Text = *Query
+  ElseIf nfSearchPop\ID = ID
+    nfSearchPop\Open = #False : nfSearchPop\Shut = #False : nfSearchPop\Hi = -1 : nfSearchPop\Scroll = 0
   EndIf
-  ProcedureReturn submitted
+  ProcedureReturn Bool(submitted Or picked)
 EndProcedure
 
 ; ----------------------------------------------------------------------------
@@ -864,49 +820,9 @@ Procedure nfOverlayFlushNav()
   nfDrawerBlockLast = nfDrawerBlock : nfDrawerBlock = #False
   nfSheetBlockLast  = nfSheetBlock  : nfSheetBlock  = #False
   nfPop\BlockLast   = nfPop\Open
-  nfSearchPop\BlockLast = #False
 
   ; 1. SearchBar suggestions popup
-  If nfSearchPop\Active And nfSearchPop\Query
-    Protected qLow.s = LCase(nfSearchPop\Query\s)
-    Protected totalS.i = CountString(nfSearchPop\Suggestions, "|") + 1
-    Protected Dim matched.s(15)
-    Protected mCount.i = 0, si.i, cand.s
-    For si = 1 To totalS
-      cand = StringField(nfSearchPop\Suggestions, si, "|")
-      If cand <> "" And (qLow = "" Or FindString(LCase(cand), qLow) > 0)
-        matched(mCount) = cand : mCount + 1
-        If mCount >= 6 : Break : EndIf
-      EndIf
-    Next
-    If mCount > 0
-      nfSearchPop\BlockLast = #True
-      Protected spPad.f = Neon_S(6.0), spRowH.f = Neon_S(32.0)
-      Protected spH.f = mCount * spRowH + spPad * 2.0
-      Protected spRad.f = Neon_S(*T\RadiusMedium)
-      NeonF_Shadow(nfSearchPop\X, nfSearchPop\Y, nfSearchPop\W, spH, spRad, 4.0)
-      NeonF_RoundRect(nfSearchPop\X, nfSearchPop\Y, nfSearchPop\W, spH, spRad, *T\SurfaceContR, *T\SurfaceContG, *T\SurfaceContB, 1.0)
-      NeonF_RoundBorder(nfSearchPop\X, nfSearchPop\Y, nfSearchPop\W, spH, spRad, Neon_S(1.0), *T\OutlineVarR, *T\OutlineVarG, *T\OutlineVarB, 0.6)
-      Protected *f.GLFont = *Neon_FontUI
-      Protected lh.f = Neon_S(16.0) : If *f : lh = *f\LineHeight : EndIf
-      For si = 0 To mCount - 1
-        Protected ry.f = nfSearchPop\Y + spPad + si * spRowH
-        Protected ov.b = Neon_Hit(nfSearchPop\X + spPad, ry, nfSearchPop\W - spPad * 2.0, spRowH)
-        If ov
-          NeonF_RoundRect(nfSearchPop\X + spPad, ry, nfSearchPop\W - spPad * 2.0, spRowH, Neon_S(*T\RadiusSmall),
-                          *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB, 0.10)
-          If Neon_MouseClicked
-            nfSearchPop\Query\s = matched(si)
-            Neon_FocusID = 0
-            nfSearchPop\Active = #False
-          EndIf
-        EndIf
-        Neon_Text(*f, nfSearchPop\X + spPad + Neon_S(10.0), ry + (spRowH - lh) * 0.5,
-                  Neon_FitText(*f, matched(si), nfSearchPop\W - Neon_S(28.0)),
-                  *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
-      Next
-    EndIf
-  EndIf
+  nfSuggestFlush(@nfSearchPop, 56, 6)
 
   ; 2. SnackBar / Toast
   If nfSnack\Active
@@ -950,6 +866,7 @@ Procedure nfOverlayFlushNav()
       If nfSnack\ActionLabel <> ""
         Protected abX.f = snX + snW - actW - Neon_S(8.0), abY.f = snY + Neon_S(7.0), abH.f = snH - Neon_S(14.0)
         Protected abOver.b = Neon_Hit(abX, abY, actW, abH)
+        Neon_HotZone(abX, abY, actW, abH, Neon_HotKey(58, 0, 0))
         If abOver
           NeonF_RoundRect(abX, abY, actW, abH, abH * 0.5, fgR, fgG, fgB, 0.16 * visA)
           If Neon_MouseClicked

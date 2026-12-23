@@ -11,11 +11,14 @@
 
 ; --- Private state ---
 Structure nfLayoutFrame
-  Mode.i       ; 0=Row, 1=Column, 2=Wrap
+  Mode.i       ; 0=Row, 1=Column, 2=Wrap, 3=Flex, 4=Grid
   X.f : Y.f : W.f : H.f
   CurX.f : CurY.f
   RowMaxH.f
   GapX.f : GapY.f
+  Vertical.b   ; Flex
+  RemMain.f    ; Flex: what NeonF_LayoutExpanded shares out
+  Cols.i : Index.i : RowH.f    ; Grid
 EndStructure
 
 Global nfDragRangeID.i = 0, nfDragRangeThumb.i = 0
@@ -24,7 +27,8 @@ Global nfDragTimeID.i = 0
 Global NewMap nfTimeMode.i()       ; 0=Hour, 1=Minute
 Global NewMap nfCpHue.f()
 Global NewMap nfExpH.f()
-Global NewMap nfTextAreaCaret.i()
+Global NewMap nfSpinEdit.String()  ; the text of a spin box while it is being typed in
+Global NewMap nfRangeThumb.i()     ; the thumb a key or pad moves: 0=low, 1=high
 Global NewMap nfTableCount.i()
 
 Global nfExpInside.b = #False
@@ -33,11 +37,13 @@ Global nfExpClipped.b = #False
 Global nfTblInside.b = #False
 Global nfTblID.i = 0
 Global nfTblX.f, nfTblY.f, nfTblW.f, nfTblH.f, nfTblRowH.f, nfTblHeadH.f
+Global Dim nfTblColX.f(16)         ; where each column starts, and the end of the last
 Global nfTblCols.i = 0, nfTblRow.i = 0, nfTblTop.i = 0
 Global *nfTblTopPtr.Integer = 0
 
 Global Dim nfLayoutStack.nfLayoutFrame(15)
 Global nfLayoutDepth.i = 0
+Global nfLayoutOver.i = 0          ; containers pushed past the 16th
 
 Procedure nfResetExtra()
   nfDragRangeID = 0 : nfDragRangeThumb = 0
@@ -46,11 +52,17 @@ Procedure nfResetExtra()
   ClearMap(nfTimeMode())
   ClearMap(nfCpHue())
   ClearMap(nfExpH())
-  ClearMap(nfTextAreaCaret())
+  ClearMap(nfSpinEdit())
+  ClearMap(nfRangeThumb())
   ClearMap(nfTableCount())
   nfExpInside = #False : nfExpClipped = #False
   nfTblInside = #False : *nfTblTopPtr = 0
-  nfLayoutDepth = 0
+  nfLayoutDepth = 0 : nfLayoutOver = 0
+EndProcedure
+
+; NeonF_OverlayEnd: a container begun and never ended goes with its frame.
+Procedure nfFrameEndExtra()
+  nfLayoutDepth = 0 : nfLayoutOver = 0
 EndProcedure
 
 ; --- HSV / Calendar helpers ---
@@ -151,7 +163,16 @@ Procedure.b NeonF_RangeSlider(ID.i, X.f, Y.f, W.f, H.f, *Low.Float, *High.Float,
 
   Protected changed.b = #False
   If Enabled
-    If over And Neon_MouseClicked
+    If over And Neon_NavOn
+      ; pressed by a key or a pad it changes thumb, Left and Right move that one
+      Protected navThumb.i = nfRangeThumb(Str(ID)), navStep.f = (MaxVal - MinVal) * 0.05
+      If Neon_MouseClicked : navThumb = 1 - navThumb : nfRangeThumb(Str(ID)) = navThumb : EndIf
+      If Neon_KeyCode = #PB_Shortcut_Left Or Neon_KeyCode = #PB_Shortcut_Right
+        If Neon_KeyCode = #PB_Shortcut_Left : navStep = -navStep : EndIf
+        If navThumb = 0 : *Low\f = nfClamp(*Low\f + navStep, MinVal, *High\f) : Else : *High\f = nfClamp(*High\f + navStep, *Low\f, MaxVal) : EndIf
+        Neon_KeyCode = 0 : changed = #True
+      EndIf
+    ElseIf over And Neon_MouseClicked
       nfDragRangeID = ID
       If Abs(Neon_MX - xLo) <= Abs(Neon_MX - xHi) : nfDragRangeThumb = 0 : Else : nfDragRangeThumb = 1 : EndIf
     EndIf
@@ -211,7 +232,7 @@ EndProcedure
 ; ----------------------------------------------------------------------------
 ; MULTI-LINE TEXT AREA (Curved scrollable multi-line text input)
 ; ----------------------------------------------------------------------------
-Procedure.b NeonF_TextArea(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = "", Placeholder.s = "", *ScrollLine.Integer = 0, Enabled.b = #True)
+Procedure.b NeonF_TextArea(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = "", Placeholder.s = "", *ScrollLine.Integer = 0, Enabled.b = #True, Wrap.b = #True)
   If Not *Text : ProcedureReturn #False : EndIf
   nfEnsureTheme()
   Protected *T.NeonFTheme = @NeonF_Theme
@@ -221,123 +242,88 @@ Procedure.b NeonF_TextArea(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = "",
   Protected slh.f = Neon_S(12.0) : If *fs : slh = *fs\LineHeight : EndIf
 
   Protected key.s = Str(ID)
-  Protected caret.i = Len(*Text\s)
-  If FindMapElement(nfTextAreaCaret(), key) : caret = nfTextAreaCaret() : EndIf
-  If caret > Len(*Text\s) : caret = Len(*Text\s) : ElseIf caret < 0 : caret = 0 : EndIf
-
-  Protected scrollL.i = 0 : If *ScrollLine : scrollL = *ScrollLine\i : EndIf
-  Protected focused.b = Bool(Enabled And Neon_FocusID = ID)
-  Protected over.b = Bool(Enabled And nfCanHit(X, Y, W - Neon_S(12.0), H))
-  Protected changed.b = #False, shown.b = #False
-
-  If Enabled And Not NeonF_OverlayBlocksMouse()
-    Neon_HotZone(X, Y, W - Neon_S(12.0), H, Neon_HotKey(46, ID, 0))
-  EndIf
-
+  Protected *S.nfEditState = nfEditFor(ID, *Text, 0)
   Protected padX.f = Neon_S(12.0), padY.f = Neon_S(10.0)
+  Protected room.f = nfMax(W - padX - Neon_S(18.0), Neon_S(8.0))
   Protected visLines.i = nfMax(Int((H - padY * 2.0) / lh), 1)
-  Protected totalLines.i = CountString(*Text\s, #LF$) + 1
+  Protected zone.i = Neon_HotKey(46, ID, 0)
+  Protected over.b = Bool(Enabled And nfCanHit(X, Y, W - Neon_S(12.0), H))
+  Protected changed.b = #False, focused.b, line.i, pos.i, toLine.i, goal.f, keep.b, soft.b, maxTop.i, cx.f
+  If Enabled And Not NeonF_OverlayBlocksMouse() : Neon_HotZone(X, Y, W - Neon_S(12.0), H, zone) : EndIf
 
+  If *ScrollLine : *S\Top = *ScrollLine\i : EndIf
   If Enabled And Neon_Wheel <> 0 And nfCanHit(X, Y, W, H)
-    scrollL - Neon_Wheel * 2
-    Neon_Wheel = 0
+    *S\Top - Neon_Wheel * 2 : Neon_Wheel = 0
   EndIf
 
-  If Enabled And Neon_MouseClicked And Not NeonF_OverlayBlocksMouse()
-    If over
-      Neon_FocusID = ID : focused = #True : shown = #True
-      ; Place caret at clicked line and column
-      Protected clickLine.i = scrollL + Int((Neon_MY - (Y + padY)) / lh)
-      If clickLine < 0 : clickLine = 0 : ElseIf clickLine >= totalLines : clickLine = totalLines - 1 : EndIf
-      Protected pos.i = 0, curL.i = 0, idx.i
-      While curL < clickLine
-        idx = FindString(*Text\s, #LF$, pos + 1)
-        If idx = 0 : Break : EndIf
-        pos = idx : curL + 1
-      Wend
-      Protected lineEnd.i = FindString(*Text\s, #LF$, pos + 1)
-      Protected lineStr.s
-      If lineEnd > 0 : lineStr = Mid(*Text\s, pos + 1, lineEnd - pos - 1) : Else : lineStr = Mid(*Text\s, pos + 1) : EndIf
-      Protected px.f = Neon_MX - (X + padX), before.f = 0.0, upTo.f, ci.i, col.i = Len(lineStr)
-      If *f
-        For ci = 1 To Len(lineStr)
-          upTo = GetGLTextWidth(*f, Left(lineStr, ci))
-          If px < (before + upTo) * 0.5 : col = ci - 1 : Break : EndIf
-          before = upTo
-        Next
-      EndIf
-      caret = pos + col
-    ElseIf focused And Not Neon_Hit(X, Y, W, H)
-      Neon_FocusID = 0 : focused = #False
+  nfEdShown = #False
+  focused = nfEditFocus(ID, *S, *Text, over, Neon_Hit(X, Y, W, H), zone, Enabled)
+  nfAreaWrap(*S, *Text, *f, room, Wrap)
+  maxTop = *S\LineCount - visLines : If maxTop < 0 : maxTop = 0 : EndIf
+  If *S\Top > maxTop : *S\Top = maxTop : EndIf
+  If *S\Top < 0 : *S\Top = 0 : EndIf
+
+  If nfEdPlace
+    line = *S\Top + Int(Round((Neon_MY - (Y + padY)) / lh, #PB_Round_Down))
+    If nfEdExtend And (line < *S\Top Or line >= *S\Top + visLines)
+      soft = nfEditDragDue()
+      If line < *S\Top : line = *S\Top - soft : Else : line = *S\Top + visLines - 1 + soft : EndIf
     EndIf
+    If line >= *S\LineCount : line = *S\LineCount - 1 : EndIf
+    If line < 0 : line = 0 : EndIf
+    pos = nfAreaHit(*S, *f, line, Neon_MX - (X + padX) + *S\ScrollX)
+    nfEditMove(*S, pos, nfEdExtend) : *S\AtLineEnd = nfAreaAtEnd
   EndIf
 
   If focused
-    If Neon_KeyCtrl And Neon_KeyCode
-      Select Neon_KeyCode
-        Case #PB_Shortcut_A : Neon_TextAllID = ID : caret = Len(*Text\s) : Neon_KeyCode = 0 : shown = #True
-        Case #PB_Shortcut_C : SetClipboardText(*Text\s) : Neon_KeyCode = 0
-        Case #PB_Shortcut_X
-          If Neon_TextAllID = ID : SetClipboardText(*Text\s) : *Text\s = "" : caret = 0 : Neon_TextAllID = 0 : changed = #True : shown = #True : EndIf
-          Neon_KeyCode = 0
-        Case #PB_Shortcut_V
-          Protected clip.s = ReplaceString(ReplaceString(GetClipboardText(), #CRLF$, #LF$), #CR$, #LF$)
-          If Neon_TextAllID = ID : *Text\s = "" : caret = 0 : Neon_TextAllID = 0 : EndIf
-          *Text\s = Left(*Text\s, caret) + clip + Mid(*Text\s, caret + 1) : caret + Len(clip)
-          changed = #True : shown = #True : Neon_KeyCode = 0
-      EndSelect
-      Neon_KeyChar = 0
+    changed = nfEditKeys(*S, *Text, #True, #False)
+    If Neon_KeyCode = #PB_Shortcut_Return
+      nfEditReplace(*S, *Text, #LF$, 0, #False) : changed = #True : Neon_KeyCode = 0
     EndIf
-    If Neon_TextAllID = ID And (Neon_KeyCode = #PB_Shortcut_Back Or Neon_KeyCode = #PB_Shortcut_Delete Or (Neon_KeyChar >= 32 And Neon_KeyChar <> 127))
-      *Text\s = "" : caret = 0 : Neon_TextAllID = 0 : changed = #True
-      If Neon_KeyCode = #PB_Shortcut_Back Or Neon_KeyCode = #PB_Shortcut_Delete : Neon_KeyCode = 0 : EndIf
-    EndIf
+    If changed : nfAreaWrap(*S, *Text, *f, room, Wrap) : EndIf
+    line = nfAreaLine(*S)
     Select Neon_KeyCode
-      Case #PB_Shortcut_Back
-        If caret > 0 : *Text\s = Left(*Text\s, caret - 1) + Mid(*Text\s, caret + 1) : caret - 1 : changed = #True : EndIf
-        Neon_KeyCode = 0 : shown = #True
-      Case #PB_Shortcut_Delete
-        If caret < Len(*Text\s) : *Text\s = Left(*Text\s, caret) + Mid(*Text\s, caret + 2) : changed = #True : EndIf
-        Neon_KeyCode = 0 : shown = #True
-      Case #PB_Shortcut_Left  : If caret > 0 : caret - 1 : EndIf : Neon_TextAllID = 0 : Neon_KeyCode = 0 : shown = #True
-      Case #PB_Shortcut_Right : If caret < Len(*Text\s) : caret + 1 : EndIf : Neon_TextAllID = 0 : Neon_KeyCode = 0 : shown = #True
-      Case #PB_Shortcut_Home  : caret = 0 : Neon_TextAllID = 0 : Neon_KeyCode = 0 : shown = #True
-      Case #PB_Shortcut_End   : caret = Len(*Text\s) : Neon_TextAllID = 0 : Neon_KeyCode = 0 : shown = #True
-      Case #PB_Shortcut_Return
-        *Text\s = Left(*Text\s, caret) + #LF$ + Mid(*Text\s, caret + 1) : caret + 1
-        changed = #True : shown = #True : Neon_KeyCode = 0
+      Case #PB_Shortcut_Up, #PB_Shortcut_Down, #PB_Shortcut_PageUp, #PB_Shortcut_PageDown
+        keep = nfShift()
+        goal = *S\GoalX : If goal < 0.0 : goal = nfAreaCaretX(*S, *f, line) : EndIf
+        Select Neon_KeyCode
+          Case #PB_Shortcut_Up    : toLine = line - 1
+          Case #PB_Shortcut_Down  : toLine = line + 1
+          Case #PB_Shortcut_PageUp : toLine = line - visLines
+          Default                 : toLine = line + visLines
+        EndSelect
+        nfAreaAtEnd = #False
+        If toLine < 0 : pos = 0 : ElseIf toLine >= *S\LineCount : pos = Len(*Text\s) : Else : pos = nfAreaHit(*S, *f, toLine, goal) : EndIf
+        nfEditMove(*S, pos, keep) : *S\AtLineEnd = nfAreaAtEnd : *S\GoalX = goal
+        Neon_KeyCode = 0
+      Case #PB_Shortcut_Home
+        If Neon_KeyCtrl : pos = 0 : Else : pos = *S\LineStart(line) : EndIf
+        nfEditMove(*S, pos, nfShift()) : Neon_KeyCode = 0
+      Case #PB_Shortcut_End
+        nfAreaAtEnd = #False
+        If Neon_KeyCtrl : pos = Len(*Text\s) : Else : pos = nfAreaHit(*S, *f, line, 1.0e9) : EndIf
+        nfEditMove(*S, pos, nfShift()) : *S\AtLineEnd = nfAreaAtEnd : Neon_KeyCode = 0
       Case #PB_Shortcut_Escape
         Neon_FocusID = 0 : focused = #False : Neon_KeyCode = 0
     EndSelect
-    If Neon_KeyChar >= 32 And Neon_KeyChar <> 127
-      *Text\s = Left(*Text\s, caret) + Chr(Neon_KeyChar) + Mid(*Text\s, caret + 1)
-      caret + 1 : Neon_KeyChar = 0 : changed = #True : shown = #True
-    EndIf
   EndIf
-  If shown : Neon_CaretMs = ElapsedMilliseconds() : EndIf
+  If nfEdShown : Neon_CaretMs = ElapsedMilliseconds() : EndIf
   If focused : Neon_CaretDrawn = #True : EndIf
-  nfTextAreaCaret(key) = caret
 
-  ; Compute caret line/col and auto-scroll
-  totalLines = CountString(*Text\s, #LF$) + 1
-  Protected prefix.s = Left(*Text\s, caret)
-  Protected caretLine.i = CountString(prefix, #LF$)
-  Protected lastLF.i = 0, sPos.i = 1
-  While #True
-    sPos = FindString(prefix, #LF$, sPos)
-    If sPos = 0 : Break : EndIf
-    lastLF = sPos : sPos + 1
-  Wend
-  Protected caretLinePrefix.s = Mid(prefix, lastLF + 1)
-
-  If focused
-    If caretLine < scrollL : scrollL = caretLine : EndIf
-    If caretLine >= scrollL + visLines : scrollL = caretLine - visLines + 1 : EndIf
+  ; The view goes to the caret when the caret has moved, and stays where it was scrolled to otherwise
+  line = nfAreaLine(*S)
+  cx = nfAreaCaretX(*S, *f, line)
+  maxTop = *S\LineCount - visLines : If maxTop < 0 : maxTop = 0 : EndIf
+  If *S\Moved
+    If line < *S\Top : *S\Top = line : EndIf
+    If line >= *S\Top + visLines : *S\Top = line - visLines + 1 : EndIf
+    If cx - *S\ScrollX > room : *S\ScrollX = cx - room : EndIf
+    If cx < *S\ScrollX : *S\ScrollX = cx : EndIf
+    *S\Moved = #False
   EndIf
-  Protected maxScr.i = totalLines - visLines : If maxScr < 0 : maxScr = 0 : EndIf
-  If scrollL > maxScr : scrollL = maxScr : EndIf
-  If scrollL < 0 : scrollL = 0 : EndIf
-  If *ScrollLine : *ScrollLine\i = scrollL : EndIf
+  If Wrap : *S\ScrollX = 0.0 : EndIf
+  If *S\Top > maxTop : *S\Top = maxTop : EndIf
+  If *S\Top < 0 : *S\Top = 0 : EndIf
 
   ; Draw curved container
   Protected focAnim.f = Neon_Animate("nftaf:" + key, Bool(focused), 18.0, Bool(focused))
@@ -364,38 +350,58 @@ Procedure.b NeonF_TextArea(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = "",
               nfLerp(*T\OnSurfaceVarB, *T\PrimaryB, focAnim), alpha)
   EndIf
 
-  Neon_ScissorSet(X + Neon_S(4.0), Y + Neon_S(4.0), W - Neon_S(18.0), H - Neon_S(8.0))
+  nfScissorPush(X + Neon_S(4.0), Y + Neon_S(4.0), W - Neon_S(18.0), H - Neon_S(8.0))
   If *Text\s = "" And Placeholder <> ""
     Neon_Text(*f, X + padX, Y + padY, Placeholder, *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB, 0.65 * alpha)
-  Else
-    Protected li.i
-    For li = scrollL To scrollL + visLines
-      If li >= totalLines : Break : EndIf
-      Protected lText.s = StringField(*Text\s, li + 1, #LF$)
-      Protected ly.f = Y + padY + (li - scrollL) * lh
-      If focused And Neon_TextAllID = ID And *f
-        NeonF_RoundRect(X + padX - Neon_S(2.0), ly, nfMax(GetGLTextWidth(*f, lText) + Neon_S(4.0), Neon_S(8.0)), lh - Neon_S(2.0),
-                        Neon_S(3.0), *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 0.28)
-      EndIf
-      Neon_Text(*f, X + padX, ly, lText, *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB, alpha)
-    Next
   EndIf
-  If focused And Neon_CaretOn() And caretLine >= scrollL And caretLine < scrollL + visLines
-    Protected cw.f = 0.0 : If *f : cw = GetGLTextWidth(*f, caretLinePrefix) : EndIf
-    NeonF_RoundRect(X + padX + cw, Y + padY + (caretLine - scrollL) * lh, Neon_S(1.8), lh - Neon_S(3.0),
+  Protected li.i, row.s, ly.f, tx.f = X + padX - *S\ScrollX, lo.i, hi.i, a.i, b.i, x1.f, x2.f
+  nfEditRange(*S, @lo, @hi)
+  For li = *S\Top To *S\Top + visLines
+    If li >= *S\LineCount : Break : EndIf
+    row = nfAreaText(*S, li)
+    ly = Y + padY + (li - *S\Top) * lh
+    a = lo - *S\LineStart(li) : b = hi - *S\LineStart(li)
+    If focused And *f And hi > lo And a <= *S\LineLen(li) And b > 0
+      If a < 0 : a = 0 : EndIf
+      x1 = GetGLTextWidth(*f, Left(row, a)) : x2 = GetGLTextWidth(*f, Left(row, b))
+      If b > *S\LineLen(li) And Not *S\LineSoft(li) : x2 + Neon_S(5.0) : EndIf      ; the line break is selected too
+      If x2 > x1
+        NeonF_RoundRect(tx + x1 - Neon_S(1.0), ly, x2 - x1 + Neon_S(2.0), lh - Neon_S(2.0), Neon_S(3.0),
+                        *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 0.28)
+      EndIf
+    EndIf
+    Neon_Text(*f, tx, ly, row, *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB, alpha)
+  Next
+  If focused And Neon_CaretOn() And line >= *S\Top And line < *S\Top + visLines
+    NeonF_RoundRect(tx + cx, Y + padY + (line - *S\Top) * lh, Neon_S(1.8), lh - Neon_S(3.0),
                     Neon_S(0.9), *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 1.0)
   EndIf
-  Neon_ScissorClear()
+  nfScissorPop()
 
+  Protected topLine.i = *S\Top
   NeonF_ScrollBarV(ID + 700000, X + W - Neon_S(12.0), Y + Neon_S(6.0), Neon_S(10.0), H - Neon_S(12.0),
-                   totalLines, visLines, @scrollL)
-  If *ScrollLine : *ScrollLine\i = scrollL : EndIf
+                   *S\LineCount, visLines, @topLine)
+  *S\Top = topLine
+  If *ScrollLine : *ScrollLine\i = topLine : EndIf
   ProcedureReturn changed
 EndProcedure
 
 ; ----------------------------------------------------------------------------
 ; NUMERIC SPINBOX (Curved - [ value ] + stepper)
 ; ----------------------------------------------------------------------------
+; Is this a number as a person types one: a sign, digits, one point.
+Procedure.b nfSpinIsNumber(Text.s)
+  Protected i.i, c.i, digits.i = 0, points.i = 0
+  For i = 1 To Len(Text)
+    c = Asc(Mid(Text, i, 1))
+    If c >= '0' And c <= '9' : digits + 1
+    ElseIf c = '.' : points + 1
+    ElseIf (c = '-' Or c = '+') And i = 1
+    Else : ProcedureReturn #False : EndIf
+  Next
+  ProcedureReturn Bool(digits > 0 And points <= 1)
+EndProcedure
+
 Procedure.b NeonF_SpinBox(ID.i, X.f, Y.f, W.f, H.f, *Value.Float, MinVal.f = 0.0, MaxVal.f = 100.0, StepVal.f = 1.0, Decimals.i = 0, Label.s = "", Enabled.b = #True)
   If Not *Value : ProcedureReturn #False : EndIf
   nfEnsureTheme()
@@ -413,6 +419,39 @@ Procedure.b NeonF_SpinBox(ID.i, X.f, Y.f, W.f, H.f, *Value.Float, MinVal.f = 0.0
   NeonF_RoundBorder(X, Y, W, H, rad, Neon_S(1.2), *T\OutlineR, *T\OutlineG, *T\OutlineB, 0.85 * alpha)
 
   Protected btnS.f = H - Neon_S(6.0)
+
+  ; The number is a text input: it opens with all of it selected, Return or leaving it takes it, Escape does not
+  Protected key.s = Str(ID), editing.b = Bool(FindMapElement(nfSpinEdit(), key) <> 0)
+  Protected shown.String, *E.String = @shown, nv.f, typed.s
+  shown\s = StrF(*Value\f, Decimals)
+  If editing : *E = @nfSpinEdit() : EndIf
+  Protected fx.f = X + btnS + Neon_S(6.0), room.f = nfMax(W - btnS * 2.0 - Neon_S(12.0), 1.0)
+  Protected zone.i = Neon_HotKey(9, ID, 0), tx.f = fx
+  If *f : tx = fx + nfMax((room - GetGLTextWidth(*f, *E\s)) * 0.5, 0.0) : EndIf
+  If Enabled And Not NeonF_OverlayBlocksMouse() : Neon_HotZone(fx, Y, room, H, zone) : EndIf
+  If Enabled And Neon_FocusID = ID And Neon_KeyChar >= 32 And Not Neon_KeyCtrl
+    If Neon_KeyChar = ',' : Neon_KeyChar = '.' : EndIf
+    If FindString("0123456789.-+", Chr(Neon_KeyChar)) = 0 : Neon_KeyChar = 0 : EndIf
+  EndIf
+  Protected *S.nfEditState = nfEditFor(ID, *E, 0)
+  Protected done.b = nfEditLine(ID, *S, *E, 0, *f, tx, room, "", Bool(Enabled And nfCanHit(fx, Y, room, H)),
+                                Neon_Hit(fx, Y, room, H), zone, Enabled)
+  If nfEdFocused And Not editing
+    AddMapElement(nfSpinEdit(), key) : nfSpinEdit()\s = *E\s
+    *S\Anchor = 0 : *S\Caret = Len(*E\s) : nfEditDragID = 0
+    nfEdSelX1 = 0.0 : nfEdSelX2 = nfEdTextW : nfEdCaretX = nfEdTextW
+  ElseIf editing And (done Or Not nfEdFocused)
+    typed = Trim(*E\s)
+    If Not nfEdEscaped And nfSpinIsNumber(typed)
+      nv = nfClamp(Round(ValD(typed) * Pow(10.0, Decimals), #PB_Round_Nearest) / Pow(10.0, Decimals), MinVal, MaxVal)
+      If Abs(nv - *Value\f) > 0.000001 : *Value\f = nv : changed = #True : EndIf
+    EndIf
+    If Neon_FocusID = ID : Neon_FocusID = 0 : EndIf
+    nfEdFocused = #False
+    DeleteMapElement(nfSpinEdit(), key)
+  EndIf
+  editing = nfEdFocused
+
   If NeonF_IconButton(X + Neon_S(3.0), Y + Neon_S(3.0), btnS, #NEONF_ICON_MINUS, #False, #NEONF_BTN_TONAL, Bool(Enabled And *Value\f > MinVal))
     *Value\f = nfClamp(*Value\f - StepVal, MinVal, MaxVal) : changed = #True
   EndIf
@@ -421,16 +460,23 @@ Procedure.b NeonF_SpinBox(ID.i, X.f, Y.f, W.f, H.f, *Value.Float, MinVal.f = 0.0
   EndIf
 
   If Enabled And Neon_Wheel <> 0 And nfCanHit(X, Y, W, H)
-    Protected nv.f = nfClamp(*Value\f + Neon_Wheel * StepVal, MinVal, MaxVal)
+    nv = nfClamp(*Value\f + Neon_Wheel * StepVal, MinVal, MaxVal)
     If Abs(nv - *Value\f) > 0.0001 : *Value\f = nv : changed = #True : EndIf
     Neon_Wheel = 0
+    If editing And FindMapElement(nfSpinEdit(), key) : nfSpinEdit()\s = StrF(*Value\f, Decimals) : EndIf
   EndIf
 
   If Label <> ""
     Neon_Text(*fs, X + Neon_S(6.0), Y - slh - Neon_S(4.0), Label, *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB, alpha)
   EndIf
-  Neon_TextCentre(*f, X + btnS, W - btnS * 2.0, Y + (H - lh) * 0.5, StrF(*Value\f, Decimals),
-                  *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB, alpha)
+  If editing
+    nfScissorPush(fx - Neon_S(2.0), Y, room + Neon_S(4.0), H)
+    nfEditLineDraw(*S, *f, fx + nfMax((room - nfEdTextW) * 0.5, 0.0), Y + (H - lh) * 0.5, lh, alpha, "", 1.0)
+    nfScissorPop()
+  Else
+    Neon_TextCentre(*f, X + btnS, W - btnS * 2.0, Y + (H - lh) * 0.5, StrF(*Value\f, Decimals),
+                    *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB, alpha)
+  EndIf
   ProcedureReturn changed
 EndProcedure
 
@@ -550,6 +596,11 @@ Procedure.b NeonF_TimePicker(ID.i, X.f, Y.f, W.f, H.f, *Hour.Integer, *Minute.In
   Protected startX.f = X + (W - (pillW * 2.0 + Neon_S(18.0) + Bool(Not Use24H) * Neon_S(58.0))) * 0.5
 
   ; Hour pill
+  Protected zones.b = Bool(Not NeonF_OverlayBlocksMouse())
+  If zones
+    Neon_HotZone(startX, topY, pillW, pillH, Neon_HotKey(61, ID, 0))
+    Neon_HotZone(startX + pillW + Neon_S(18.0), topY, pillW, pillH, Neon_HotKey(61, ID, 1))
+  EndIf
   If nfCanHit(startX, topY, pillW, pillH) And Neon_MouseClicked : mode = 0 : nfTimeMode(key) = 0 : EndIf
   If mode = 0
     NeonF_RoundRect(startX, topY, pillW, pillH, Neon_S(10.0), *T\PrimaryContR, *T\PrimaryContG, *T\PrimaryContB, 1.0)
@@ -575,6 +626,10 @@ Procedure.b NeonF_TimePicker(ID.i, X.f, Y.f, W.f, H.f, *Hour.Integer, *Minute.In
   ; AM / PM toggle when 12h
   If Not Use24H
     Protected apX.f = minX + pillW + Neon_S(10.0), apW.f = Neon_S(44.0), halfH.f = pillH * 0.5
+    If zones
+      Neon_HotZone(apX, topY, apW, halfH, Neon_HotKey(61, ID, 2))
+      Neon_HotZone(apX, topY + halfH, apW, halfH, Neon_HotKey(61, ID, 3))
+    EndIf
     If nfCanHit(apX, topY, apW, halfH) And Neon_MouseClicked And isPM : *Hour\i - 12 : isPM = #False : changed = #True : EndIf
     If nfCanHit(apX, topY + halfH, apW, halfH) And Neon_MouseClicked And Not isPM : *Hour\i + 12 : isPM = #True : changed = #True : EndIf
     NeonF_RoundRect4(apX, topY, apW, halfH, Neon_S(8.0), Neon_S(8.0), 0.0, 0.0,
@@ -613,6 +668,11 @@ Procedure.b NeonF_TimePicker(ID.i, X.f, Y.f, W.f, H.f, *Hour.Integer, *Minute.In
     nfDragTimeID = ID
   EndIf
   If Not Neon_MouseDown And nfDragTimeID = ID : nfDragTimeID = 0 : EndIf
+  If Neon_NavOn And zones And dist <= dialR And (Neon_KeyCode = #PB_Shortcut_Left Or Neon_KeyCode = #PB_Shortcut_Right)
+    Protected turn.i = 1 : If Neon_KeyCode = #PB_Shortcut_Left : turn = -1 : EndIf
+    If mode = 0 : *Hour\i = (*Hour\i + turn + 24) % 24 : isPM = Bool(*Hour\i >= 12) : Else : *Minute\i = (*Minute\i + turn + 60) % 60 : EndIf
+    Neon_KeyCode = 0 : changed = #True
+  EndIf
 
   If nfDragTimeID = ID And Neon_MouseDown And dist > Neon_S(6.0)
     Protected ang.f = ATan2(dx, dy) + #PI * 0.5  ; 0 at 12 o'clock, clockwise
@@ -704,7 +764,28 @@ Procedure.b NeonF_ColorPicker(ID.i, X.f, Y.f, W.f, H.f, *R.Float, *G.Float, *B.F
     If *A : Neon_HotZone(svX, alpY, svW, barH, Neon_HotKey(49, ID, 3)) : EndIf
   EndIf
 
-  If Neon_MouseClicked And Not NeonF_OverlayBlocksMouse()
+  If Neon_NavOn And Not NeonF_OverlayBlocksMouse()
+    ; by key or pad: Left / Right along the part with the focus, Up / Down for the square's brightness
+    Protected navX.f = 0.0, navY.f = 0.0
+    Select Neon_KeyCode
+      Case #PB_Shortcut_Left  : navX = -0.02
+      Case #PB_Shortcut_Right : navX = 0.02
+      Case #PB_Shortcut_Up    : navY = 0.02
+      Case #PB_Shortcut_Down  : navY = -0.02
+    EndSelect
+    If Neon_Hit(svX, svY, svW, svH)
+      If Neon_Wheel <> 0 : navY + Neon_Wheel * 0.02 : Neon_Wheel = 0 : EndIf
+      If navX <> 0.0 Or navY <> 0.0
+        sVal = nfClamp(sVal + navX, 0.0, 1.0) : vVal = nfClamp(vVal + navY, 0.0, 1.0)
+        nfHsvToRgb(hVal, sVal, vVal, *R, *G, *B) : changed = #True : Neon_KeyCode = 0
+      EndIf
+    ElseIf Neon_Hit(svX, hueY, svW, barH) And navX <> 0.0
+      hVal = nfClamp(hVal + navX, 0.0, 0.9999) : nfCpHue(key) = hVal
+      nfHsvToRgb(hVal, sVal, vVal, *R, *G, *B) : changed = #True : Neon_KeyCode = 0
+    ElseIf *A And Neon_Hit(svX, alpY, svW, barH) And navX <> 0.0
+      *A\f = nfClamp(*A\f + navX, 0.0, 1.0) : changed = #True : Neon_KeyCode = 0
+    EndIf
+  ElseIf Neon_MouseClicked And Not NeonF_OverlayBlocksMouse()
     If Neon_Hit(svX, svY, svW, svH) : nfDragColorID = ID : nfDragColorPart = 1
     ElseIf Neon_Hit(svX, hueY, svW, barH) : nfDragColorID = ID : nfDragColorPart = 2
     ElseIf *A And Neon_Hit(svX, alpY, svW, barH) : nfDragColorID = ID : nfDragColorPart = 3
@@ -831,7 +912,7 @@ EndProcedure
 ; ----------------------------------------------------------------------------
 ; MATERIAL DATA TABLE (Curved container, sortable headers, scroll rows)
 ; ----------------------------------------------------------------------------
-Procedure.b NeonF_TableBegin(ID.i, X.f, Y.f, W.f, H.f, Columns.s, *SortCol.Integer = 0, *SortAsc.Integer = 0, *ScrollTop.Integer = 0, RowH.f = 36.0)
+Procedure.b NeonF_TableBegin(ID.i, X.f, Y.f, W.f, H.f, Columns.s, *SortCol.Integer = 0, *SortAsc.Integer = 0, *ScrollTop.Integer = 0, RowH.f = 36.0, Widths.s = "")
   nfEnsureTheme()
   Protected *T.NeonFTheme = @NeonF_Theme
   Protected count.i = CountString(Columns, "|") + 1
@@ -866,13 +947,22 @@ Procedure.b NeonF_TableBegin(ID.i, X.f, Y.f, W.f, H.f, Columns.s, *SortCol.Integ
   NeonF_Divider(X, bodyY, W)
 
   Protected sortChanged.b = #False
-  Protected innerW.f = W - Neon_S(14.0), colW.f = innerW / count
+  Protected innerW.f = W - Neon_S(14.0), colW.f
   Protected *fb.GLFont = *Neon_FontBold : If Not *fb : *fb = *Neon_FontUI : EndIf
   Protected blh.f = Neon_S(16.0) : If *fb : blh = *fb\LineHeight : EndIf
-  Protected ci.i, cx.f, title.s, overH.b
+  Protected ci.i, cx.f, title.s, overH.b, share.f, sum.f = 0.0
+
+  ; Column edges: equal, or as the relative Widths say (a missing or senseless one counts 1)
+  If count > ArraySize(nfTblColX()) : ReDim nfTblColX(count) : EndIf
+  For ci = 0 To count - 1
+    share = ValF(StringField(Widths, ci + 1, "|")) : If share <= 0.0 : share = 1.0 : EndIf
+    nfTblColX(ci) = sum : sum + share
+  Next
+  nfTblColX(count) = sum
+  For ci = 0 To count : nfTblColX(ci) = X + innerW * nfTblColX(ci) / sum : Next
 
   For ci = 0 To count - 1
-    cx = X + ci * colW
+    cx = nfTblColX(ci) : colW = nfTblColX(ci + 1) - cx
     title = StringField(Columns, ci + 1, "|")
     overH = Bool(*SortCol And nfCanHit(cx, Y, colW, nfTblHeadH))
     If *SortCol And Not NeonF_OverlayBlocksMouse()
@@ -898,7 +988,7 @@ Procedure.b NeonF_TableBegin(ID.i, X.f, Y.f, W.f, H.f, Columns.s, *SortCol.Integ
     EndIf
   Next
 
-  Neon_ScissorSet(X + Neon_S(2.0), bodyY, innerW - Neon_S(2.0), bodyH)
+  nfScissorPush(X + Neon_S(2.0), bodyY, innerW - Neon_S(2.0), bodyH)
   ProcedureReturn sortChanged
 EndProcedure
 
@@ -932,14 +1022,15 @@ Procedure.b NeonF_TableRow(Cells.s, Selected.b = #False)
 
   Protected *f.GLFont = *Neon_FontSmall : If Not *f : *f = *Neon_FontUI : EndIf
   Protected lh.f = Neon_S(14.0) : If *f : lh = *f\LineHeight : EndIf
-  Protected colW.f = innerW / nfTblCols
+  Protected colW.f
   Protected tr.f = *T\OnSurfaceR, tg.f = *T\OnSurfaceG, tb.f = *T\OnSurfaceB
   If Selected : tr = *T\OnSecondaryContR : tg = *T\OnSecondaryContG : tb = *T\OnSecondaryContB : EndIf
 
   Protected ci.i, cellTxt.s
   For ci = 0 To nfTblCols - 1
     cellTxt = StringField(Cells, ci + 1, "|")
-    Neon_Text(*f, nfTblX + ci * colW + Neon_S(12.0), ry + (nfTblRowH - lh) * 0.5,
+    colW = nfTblColX(ci + 1) - nfTblColX(ci)
+    Neon_Text(*f, nfTblColX(ci) + Neon_S(12.0), ry + (nfTblRowH - lh) * 0.5,
               Neon_FitText(*f, cellTxt, colW - Neon_S(18.0)), tr, tg, tb)
   Next
   ProcedureReturn Bool(over And Neon_MouseClicked)
@@ -947,7 +1038,7 @@ EndProcedure
 
 Procedure NeonF_TableEnd()
   If Not nfTblInside : ProcedureReturn : EndIf
-  Neon_ScissorClear()
+  nfScissorPop()
   nfTableCount(Str(nfTblID)) = nfTblRow
   Protected bodyY.f = nfTblY + nfTblHeadH
   Protected bodyH.f = nfMax(nfTblH - nfTblHeadH - Neon_S(4.0), 1.0)
@@ -1073,7 +1164,7 @@ EndProcedure
 ; FLUTTER-STYLE AUTO-LAYOUT HELPERS (Row, Column, Wrap, Padding)
 ; ----------------------------------------------------------------------------
 Procedure nfLayoutPush(Mode.i, X.f, Y.f, W.f, H.f, GapX.f, GapY.f, Pad.f)
-  If nfLayoutDepth >= 16 : ProcedureReturn : EndIf
+  If nfLayoutDepth >= 16 : nfLayoutOver + 1 : ProcedureReturn : EndIf
   nfLayoutStack(nfLayoutDepth)\Mode = Mode
   nfLayoutStack(nfLayoutDepth)\X = X + Pad
   nfLayoutStack(nfLayoutDepth)\Y = Y + Pad
@@ -1084,6 +1175,7 @@ Procedure nfLayoutPush(Mode.i, X.f, Y.f, W.f, H.f, GapX.f, GapY.f, Pad.f)
   nfLayoutStack(nfLayoutDepth)\RowMaxH = 0.0
   nfLayoutStack(nfLayoutDepth)\GapX = GapX
   nfLayoutStack(nfLayoutDepth)\GapY = GapY
+  nfLayoutStack(nfLayoutDepth)\Vertical = #False : nfLayoutStack(nfLayoutDepth)\RemMain = 0.0
   nfLayoutDepth + 1
 EndProcedure
 
@@ -1097,6 +1189,17 @@ EndProcedure
 
 Procedure NeonF_LayoutWrap(X.f, Y.f, W.f, H.f, GapX.f = 8.0, GapY.f = 8.0, Pad.f = 0.0)
   nfLayoutPush(2, X, Y, W, H, GapX, GapY, Pad)
+EndProcedure
+
+; The next cell of the grid on top of the stack.
+Procedure nfGridNext(*L.nfLayoutFrame, *OutX.Float, *OutY.Float, *OutW.Float, *OutH.Float)
+  Protected cellW.f = (*L\W - (*L\Cols - 1) * *L\GapX) / *L\Cols
+  Protected col.i = *L\Index % *L\Cols, gridRow.i = *L\Index / *L\Cols
+  If *OutX : *OutX\f = *L\X + col * (cellW + *L\GapX) : EndIf
+  If *OutY : *OutY\f = *L\Y + gridRow * (*L\RowH + *L\GapY) : EndIf
+  If *OutW : *OutW\f = cellW : EndIf
+  If *OutH : *OutH\f = *L\RowH : EndIf
+  *L\Index + 1
 EndProcedure
 
 Procedure NeonF_LayoutNext(ItemW.f, ItemH.f, *OutX.Float, *OutY.Float)
@@ -1118,15 +1221,20 @@ Procedure NeonF_LayoutNext(ItemW.f, ItemH.f, *OutX.Float, *OutY.Float)
       *OutX\f = *L\CurX : *OutY\f = *L\CurY
       *L\CurX + ItemW + *L\GapX
       If ItemH > *L\RowMaxH : *L\RowMaxH = ItemH : EndIf
+    Case 3 ; Flex
+      *OutX\f = *L\CurX : *OutY\f = *L\CurY
+      If *L\Vertical : *L\CurY + ItemH + *L\GapY : Else : *L\CurX + ItemW + *L\GapX : EndIf
+    Case 4 ; Grid
+      nfGridNext(*L, *OutX, *OutY, 0, 0)
   EndSelect
 EndProcedure
 
 Procedure NeonF_LayoutSpace(Amount.f)
   If nfLayoutDepth <= 0 : ProcedureReturn : EndIf
   Protected *L.nfLayoutFrame = @nfLayoutStack(nfLayoutDepth - 1)
-  If *L\Mode = 1 : *L\CurY + Amount : Else : *L\CurX + Amount : EndIf
+  If *L\Mode = 1 Or (*L\Mode = 3 And *L\Vertical) : *L\CurY + Amount : Else : *L\CurX + Amount : EndIf
 EndProcedure
 
 Procedure NeonF_LayoutEnd()
-  If nfLayoutDepth > 0 : nfLayoutDepth - 1 : EndIf
+  If nfLayoutOver > 0 : nfLayoutOver - 1 : ElseIf nfLayoutDepth > 0 : nfLayoutDepth - 1 : EndIf
 EndProcedure

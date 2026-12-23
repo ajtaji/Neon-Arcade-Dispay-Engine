@@ -59,7 +59,7 @@ Global StatusMsg.s = "Explore all 5 screens from the left NavigationRail or open
 Global SearchQ.String, SearchCaret.i = 0
 Global NameField.String, NotesArea.String
 NameField\s = "Curved Studio"
-NotesArea\s = "Multi-line TextArea" + #LF$ + "Press Return for a new line." + #LF$ + "Supports scroll and Ctrl+A/C/X/V."
+NotesArea\s = "Multi-line TextArea" + #LF$ + "A line longer than the box goes on below it, broken at the spaces, and Up and Down follow what is shown." + #LF$ + "Drag or Shift+arrows select, Ctrl+Z takes back, Ctrl+Y brings again."
 Global NameCaret.i = 13, NotesScroll.i = 0
 Global DropSel.i = 1
 Global DropOptions.s = "Material Dark|Ocean Blue|Emerald Mint|Royal Violet|Warm Coral|Solar Amber|Midnight Slate"
@@ -81,9 +81,10 @@ Global BottomBarIdx.i = 0
 Global ScrollViewY.f = 0.0
 Global SplitRatio.f = 0.45
 Global TreeTop.i = 0, TreeExpA.i = 1, TreeExpB.i = 1, TreeSel.i = 2
-Global Dim ReoItems.s(3)
+Global Dim ReoItems.s(6)
 ReoItems(0) = "1. Curved SDF Shaders" : ReoItems(1) = "2. Material 3 Tonal Themes"
 ReoItems(2) = "3. Spring Physics & Glass" : ReoItems(3) = "4. Auto-Layout & ScrollView"
+ReoItems(4) = "5. Selection & Undo" : ReoItems(5) = "6. Tab, Return & Arrows" : ReoItems(6) = "7. Scrolls while dragging"
 Global DisAlive1.b = #True, DisAlive2.b = #True
 Global StarRating.f = 4.5
 Global ComboTxt.String, ComboCaret.i = 0 : ComboTxt\s = "OpenGL 3.3"
@@ -246,7 +247,7 @@ Procedure DrawFormsScreen(ox.f, oy.f)
   EndIf
 
   ; Right column: Sortable DataTable
-  If NeonF_TableBegin(420, ox + 558, oy, 592, 586, "Widget|Category|Mode|Status", @SortCol, @SortAsc, @TblTop, 36.0)
+  If NeonF_TableBegin(420, ox + 558, oy, 592, 586, "Widget|Category|Mode|Status", @SortCol, @SortAsc, @TblTop, 36.0, "1.5|1|1.3|0.8")
     StatusMsg = "Sorted table by col " + Str(SortCol) + " asc=" + Str(SortAsc)
   EndIf
   For i = 1 To 22
@@ -460,6 +461,7 @@ Procedure DrawProScreen(ox.f, oy.f)
     NeonF_RoundRect(gx, gy, gw, gh, 12, *T\SurfaceHighR, *T\SurfaceHighG, *T\SurfaceHighB)
     Neon_TextCentre(*Neon_FontSmall, gx, gw, gy + 16, "Grid #" + Str(i), *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
   Next
+  NeonF_LayoutEnd()
   NeonF_ScrollViewEnd()
 
   ; Right column: Validated Field, Password ObscureText, ComboBox, ReorderableList & Swipe-to-Dismiss
@@ -476,8 +478,8 @@ Procedure DrawProScreen(ox.f, oy.f)
   Neon_Text(*Neon_FontSmall, ox + 876, oy + 162, "Tab / Shift+Tab -> Focus Halo", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
 
   ; Reorderable list
-  NeonF_ReorderBegin(706, ox + 584, oy + 224, 566, 186, 42, 4)
-  For i = 0 To 3
+  NeonF_ReorderBegin(706, ox + 584, oy + 224, 566, 186, 42, 7)
+  For i = 0 To 6
     If NeonF_ReorderItem(i, ReoItems(i), "", @fromI, @toI)
       Protected tmpS.s = ReoItems(fromI)
       ReoItems(fromI) = ReoItems(toI) : ReoItems(toI) = tmpS

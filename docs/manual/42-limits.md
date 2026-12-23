@@ -38,6 +38,14 @@ These are open questions of design, not faults the engine's checks report.
 - The kit's clipping assumes `Util_WinWidth` and `Util_WinHeight` in logical units, which `#GL_VIEWPORT_NATIVE` mode does not keep on a scaled desktop (chapter 12).
 - `#NEON_MENU_ROWH` and the other menu constants describe the sizes the menu code uses; the code writes the numbers itself, so changing a constant changes nothing.
 
+## The curved kit
+
+- Every widget is placed by the program: the layout helpers compute positions from sizes the program gives them, a flex container from the number and total size of its items.
+- A clicked option of a combo box, a clicked suggestion and a clicked dropdown option are reported by the widget's next call, one frame later.
+- Moving through a text goes by characters: there is no word step (Ctrl with an arrow) and no double click to select a word.
+- The undo history belongs to the input's `ID` and is kept until `NeonF_Reset`; two texts edited under one `ID` by turns lose it at every change.
+- The focus of `NeonF_KeyboardNav` goes through the controls that were on screen in the frame before; it does not scroll a view to one that was not.
+
 ## Tiles, palettes and files
 
 - `GL_TileMapSave` writes one tile layer a file; `GL_TileMapLoad` reads any layer of a file that holds several.

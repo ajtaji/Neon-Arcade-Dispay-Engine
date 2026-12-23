@@ -1,5 +1,5 @@
 ; ============================================================================
-; tools/flutter_ui_check.pb - Headless proof of GlUIFlutter.pbi (Waves 1 + 2)
+; tools/flutter_ui_check.pb - Headless proof of GlUIFlutter.pbi (Waves 1 to 5)
 ; ============================================================================
 ; Opens an invisible window (nothing shown on screen, never touches the real
 ; mouse pointer) and proves shader lifecycle, themes, FBO pixels (rounded
@@ -728,12 +728,14 @@ Define fx1.f, fy1.f, fw1.f, fh1.f, fx2.f, fy2.f, fw2.f, fh2.f
 NeonF_LayoutFlexBegin(0, 0, 320, 40, 2, #False, #NEONF_ALIGN_START, 20, 0, 0)
 NeonF_LayoutExpanded(1.0, 3.0, @fx1, @fy1, @fw1, @fh1)
 NeonF_LayoutExpanded(2.0, 3.0, @fx2, @fy2, @fw2, @fh2)
+NeonF_LayoutEnd()
 AssertTrue(Bool(Abs(fw1 - 100.0) < 0.1 And Abs(fw2 - 200.0) < 0.1 And Abs(fx2 - 120.0) < 0.1),
            "NeonF_LayoutFlex + Expanded splits 300px in 1:2 ratio")
 
 NeonF_LayoutGrid(0, 0, 210, 200, 2, 10, 10, 0, 50)
 NeonF_LayoutGridNext(@fx1, @fy1, @fw1, @fh1)
 NeonF_LayoutGridNext(@fx2, @fy2, @fw2, @fh2)
+NeonF_LayoutEnd()
 AssertTrue(Bool(Abs(fw1 - 100.0) < 0.1 And Abs(fx2 - 110.0) < 0.1 And Abs(fh2 - 50.0) < 0.1),
            "NeonF_LayoutGrid computes 2-column geometry accurately")
 
@@ -877,6 +879,7 @@ GL_ViewportX = 0 : GL_ViewportY = 0 : GL_ViewportW = 1280 : GL_ViewportH = 720
 ; 7g. Password ObscureText edits real text and blocks Ctrl+C clipboard leakage
 Define pwTxt.String : pwTxt\s = "ab"
 Define pwCar.i = 2
+Define ClipWas.s = GetClipboardText()      ; put back at the end
 SetClipboardText("SAFE_CLIP")
 MouseUpFrame()
 Neon_ChromeBeginFrame(150, 120, #True, 0, 0, 0, 0.016)
@@ -907,6 +910,398 @@ Neon_ChromeBeginFrame(390, 125, #True, 0, 0, 0, 0.016)
 Define swt2.b = NeonF_SwitchTile(311, 100, 100, 320, 50, "HUD Mirror", @swtVal, "Flip horizontally", #NEONF_ICON_GLOBE)
 Neon_ChromeEndFrame()
 AssertTrue(Bool(swt2 And swtVal = 0), "NeonF_SwitchTile toggles on right switch click")
+
+; ============================================================================
+; 8. WAVE 5: FLEX PLACEMENT, NESTED CLIPS, TEXT EDITING, KEYS AND PADS, AND THE
+;    WIDGETS NO CHECK HAD NAMED
+; ============================================================================
+Procedure FrameAt(MX.i, MY.i, Down.b = #False, Wheel.i = 0, Code.i = 0, Char.i = 0, Ctrl.b = #False, Shift.b = #False)
+  Neon_ChromeBeginFrame(MX, MY, Down, Wheel, Code, Char, 0.016)
+  Neon_KeyCtrl = Ctrl : NeonF_KeyShift = Shift
+EndProcedure
+
+Procedure KeyFrame(Code.i, Char.i = 0, Ctrl.b = #False, Shift.b = #False)
+  FrameAt(5, 700, #False, 0, Code, Char, Ctrl, Shift)
+EndProcedure
+
+Procedure FrameDone()
+  NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+EndProcedure
+
+Procedure FreshStart()
+  Neon_ChromeReset() : NeonF_Reset()
+  FrameAt(5, 700) : FrameDone()
+EndProcedure
+
+Procedure.b Near(A.f, B.f, Tol.f = 0.1)
+  ProcedureReturn Bool(Abs(A - B) <= Tol)
+EndProcedure
+
+; --- 8a. Flex places fixed items, and flex and grid nest ---
+FreshStart()
+Define ax.f, ay.f, bx.f, by.f, cw.f, ch.f
+NeonF_LayoutFlexBegin(0, 0, 300, 40, 2, #False, #NEONF_ALIGN_CENTER, 10, 0, 100)
+NeonF_LayoutNext(50, 20, @ax, @ay) : NeonF_LayoutNext(50, 20, @bx, @by) : NeonF_LayoutEnd()
+AssertTrue(Bool(Near(ax, 95) And Near(bx, 155)), "Flex CENTER places fixed items (" + StrF(ax, 1) + ", " + StrF(bx, 1) + ")")
+NeonF_LayoutFlexBegin(0, 0, 300, 40, 2, #False, #NEONF_ALIGN_END, 10, 0, 100)
+NeonF_LayoutNext(50, 20, @ax, @ay) : NeonF_LayoutNext(50, 20, @bx, @by) : NeonF_LayoutEnd()
+AssertTrue(Bool(Near(ax, 190) And Near(bx, 250)), "Flex END places fixed items")
+NeonF_LayoutFlexBegin(0, 0, 300, 40, 2, #False, #NEONF_ALIGN_SPACE_BETWEEN, 10, 0, 100)
+NeonF_LayoutNext(50, 20, @ax, @ay) : NeonF_LayoutNext(50, 20, @bx, @by) : NeonF_LayoutEnd()
+AssertTrue(Bool(Near(ax, 0) And Near(bx, 250)), "Flex SPACE_BETWEEN places fixed items")
+NeonF_LayoutFlexBegin(0, 0, 40, 300, 2, #True, #NEONF_ALIGN_SPACE_EVENLY, 10, 0, 100)
+NeonF_LayoutNext(20, 50, @ax, @ay) : NeonF_LayoutNext(20, 50, @bx, @by) : NeonF_LayoutEnd()
+AssertTrue(Bool(Near(ay, 66.67) And Near(by, 183.33)), "Vertical flex SPACE_EVENLY places fixed items")
+NeonF_LayoutColumn(10, 10, 300, 300, 8)
+NeonF_LayoutNext(300, 40, @ax, @ay)
+NeonF_LayoutFlexBegin(ax, ay, 300, 40, 2, #False, #NEONF_ALIGN_START, 10, 0, 50)
+NeonF_LayoutNext(50, 20, @bx, @by) : NeonF_LayoutExpanded(1, 1, @bx, @by, @cw, @ch)
+NeonF_LayoutGrid(bx, by, cw, ch, 2, 10, 10, 0, 15)
+NeonF_LayoutGridNext(@bx, @by, @cw, @ch) : NeonF_LayoutGridNext(@bx, @by, @cw, @ch)
+NeonF_LayoutEnd() : NeonF_LayoutEnd()
+AssertTrue(Bool(Near(cw, 115) And Near(bx, 195)), "A grid nests in a flex (" + StrF(bx, 1) + ", " + StrF(cw, 1) + ")")
+NeonF_LayoutNext(300, 40, @bx, @by) : NeonF_LayoutEnd()
+AssertTrue(Bool(Near(by, 58) And nfLayoutDepth = 0), "The column goes on after the nested flex")
+NeonF_LayoutRow(0, 0, 10, 10) : FrameDone()
+AssertTrue(Bool(nfLayoutDepth = 0), "A container never ended goes with its frame")
+
+; --- 8b. Selection, undo and the clipboard in a text field ---
+Procedure.b FieldFrame(*Txt.String)
+  Protected r.b = NeonF_TextField(400, 100, 100, 240, 40, *Txt)
+  FrameDone()
+  ProcedureReturn r
+EndProcedure
+Define edText.String : edText\s = "abcd"
+Define edW.f = GetGLTextWidth(*Neon_FontUI, "abcd")
+FreshStart()
+FrameAt(114 + edW + 20, 120, #True) : FieldFrame(@edText) : FrameAt(5, 700) : FieldFrame(@edText)
+KeyFrame(#PB_Shortcut_Left, 0, #False, #True) : FieldFrame(@edText)
+KeyFrame(#PB_Shortcut_Left, 0, #False, #True) : FieldFrame(@edText)
+KeyFrame(0, 'X') : FieldFrame(@edText)
+AssertTrue(Bool(edText\s = "abX"), "Shift+Left selects and typing replaces it (" + edText\s + ")")
+KeyFrame(0, 'Y') : FieldFrame(@edText)
+KeyFrame(#PB_Shortcut_Z, 0, #True) : FieldFrame(@edText)
+AssertTrue(Bool(edText\s = "abcd"), "Ctrl+Z takes back one run of typing (" + edText\s + ")")
+KeyFrame(#PB_Shortcut_Y, 0, #True) : FieldFrame(@edText)
+AssertTrue(Bool(edText\s = "abXY"), "Ctrl+Y brings it again (" + edText\s + ")")
+KeyFrame(#PB_Shortcut_Z, 0, #True) : FieldFrame(@edText)
+KeyFrame(#PB_Shortcut_Z, 0, #True, #True) : FieldFrame(@edText)
+AssertTrue(Bool(edText\s = "abXY"), "Ctrl+Shift+Z brings it again")
+KeyFrame(#PB_Shortcut_Home) : FieldFrame(@edText) : KeyFrame(0, '>') : FieldFrame(@edText)
+AssertTrue(Bool(edText\s = ">abXY"), "Home moves the caret of a field that has no *CaretPos")
+edText\s = "program" : KeyFrame(0) : FieldFrame(@edText) : KeyFrame(#PB_Shortcut_Z, 0, #True) : FieldFrame(@edText)
+AssertTrue(Bool(edText\s = "program"), "Text set by the program ends the undo history")
+; drag over "rog"
+Define dx1.f = 114 + GetGLTextWidth(*Neon_FontUI, "p"), dx2.f = 114 + GetGLTextWidth(*Neon_FontUI, "prog")
+FrameAt(dx1, 120, #True) : FieldFrame(@edText) : FrameAt(dx2, 120, #True) : FieldFrame(@edText) : FrameAt(dx2, 120) : FieldFrame(@edText)
+KeyFrame(#PB_Shortcut_X, 0, #True) : FieldFrame(@edText)
+AssertTrue(Bool(edText\s = "pram" And GetClipboardText() = "rog"), "Dragging selects and Ctrl+X cuts just that (" + edText\s + ")")
+KeyFrame(#PB_Shortcut_V, 0, #True) : FieldFrame(@edText)
+AssertTrue(Bool(edText\s = "program"), "Ctrl+V puts it back at the caret")
+Define pwText.String : pwText\s = "pw"
+FreshStart()
+FrameAt(150, 220, #True) : NeonF_TextField(401, 100, 200, 240, 40, @pwText, "", "", 0, 0, #True, #True) : FrameDone()
+KeyFrame(0, 'z') : NeonF_TextField(401, 100, 200, 240, 40, @pwText, "", "", 0, 0, #True, #True) : FrameDone()
+FindMapElement(nfEdits(), "401")
+AssertTrue(Bool(Len(pwText\s) = 3 And ListSize(nfEdits()\Undo()) = 0), "A password field keeps no undo history")
+
+; --- 8c. Search bar and combo box suggestions ---
+Procedure.b ComboFrame(*Txt.String, Options.s)
+  Protected r.b = NeonF_ComboBox(402, 100, 260, 220, 40, *Txt, Options)
+  FrameDone()
+  ProcedureReturn r
+EndProcedure
+Define cbText.String, cbHit.b, cbOpts.s = "Vulkan|OpenGL|Metal"
+FreshStart()
+FrameAt(150, 280, #True) : ComboFrame(@cbText, cbOpts)
+KeyFrame(0, 'n') : ComboFrame(@cbText, cbOpts)
+AssertTrue(Bool(nfCombo\Open And ListSize(nfCombo\Rows()) = 2), "Typing opens the combo list filtered (" + Str(ListSize(nfCombo\Rows())) + ")")
+FrameAt(150, 355, #True) : ComboFrame(@cbText, cbOpts)
+FrameAt(150, 355) : cbHit = ComboFrame(@cbText, cbOpts)
+AssertTrue(Bool(cbHit And cbText\s = "OpenGL"), "A clicked option is reported by the combo box (" + cbText\s + ")")
+KeyFrame(0) : cbHit = ComboFrame(@cbText, cbOpts)
+AssertTrue(Bool(Not cbHit), "and reported once")
+KeyFrame(#PB_Shortcut_Down) : ComboFrame(@cbText, cbOpts)
+KeyFrame(#PB_Shortcut_Down) : ComboFrame(@cbText, cbOpts)
+KeyFrame(#PB_Shortcut_Return) : cbHit = ComboFrame(@cbText, cbOpts)
+AssertTrue(Bool(cbHit And cbText\s = "Vulkan"), "Down opens and marks, Return takes the marked option (" + cbText\s + ")")
+KeyFrame(#PB_Shortcut_Down) : ComboFrame(@cbText, "1|2|3|4|5|6|7|8|9|10")
+FrameAt(150, 330, #False, -2) : ComboFrame(@cbText, "1|2|3|4|5|6|7|8|9|10")
+AssertTrue(Bool(nfCombo\Scroll = 2), "The combo list scrolls (" + Str(nfCombo\Scroll) + ")")
+KeyFrame(#PB_Shortcut_Escape) : ComboFrame(@cbText, "1|2|3")
+AssertTrue(Bool(Not nfCombo\Open And Neon_FocusID = 402), "Escape closes the list and keeps the keyboard")
+
+Define sbText.String, sbHit.b
+FreshStart()
+FrameAt(180, 120, #True) : NeonF_SearchBar(403, 100, 100, 300, 40, @sbText, "", 0, "Alpha|Beta|Gamma") : FrameDone()
+KeyFrame(#PB_Shortcut_Down) : NeonF_SearchBar(403, 100, 100, 300, 40, @sbText, "", 0, "Alpha|Beta|Gamma") : FrameDone()
+KeyFrame(#PB_Shortcut_Return) : sbHit = NeonF_SearchBar(403, 100, 100, 300, 40, @sbText, "", 0, "Alpha|Beta|Gamma") : FrameDone()
+AssertTrue(Bool(sbHit And sbText\s = "Alpha"), "Search bar: Down and Return take a suggestion (" + sbText\s + ")")
+sbText\s = "a long query that does not fit in the bar at all, not even nearly"
+FrameAt(180, 120, #True) : NeonF_SearchBar(403, 100, 100, 200, 40, @sbText) : FrameDone()
+KeyFrame(#PB_Shortcut_End) : NeonF_SearchBar(403, 100, 100, 200, 40, @sbText) : FrameDone()
+FindMapElement(nfEdits(), "403")
+AssertTrue(Bool(nfEdits()\ScrollX > 100), "A long query scrolls to its caret")
+
+; --- 8d. Text area: wrap, keys, free scrolling ---
+Procedure.b AreaFrame(*Txt.String, Wrap.b = #True)
+  Protected r.b = NeonF_TextArea(404, 100, 200, 200, 100, *Txt, "", "", 0, #True, Wrap)
+  FrameDone()
+  ProcedureReturn r
+EndProcedure
+Define arText.String, li5.i, joined.s, fits.b = #True
+arText\s = "aaaa bbbb cccc dddd eeee ffff gggg" + #LF$ + LSet("", 60, "w") + #LF$ + "end"
+FreshStart()
+FrameAt(110, 215, #True) : AreaFrame(@arText) : KeyFrame(0) : AreaFrame(@arText)
+Define *es.nfEditState = 0
+If FindMapElement(nfEdits(), "404") : *es = @nfEdits() : EndIf
+For li5 = 0 To *es\LineCount - 1
+  If GetGLTextWidth(*Neon_FontUI, RTrim(nfAreaText(*es, li5))) > 170.5 : fits = #False : EndIf
+  joined + nfAreaText(*es, li5) : If Not *es\LineSoft(li5) : joined + #LF$ : EndIf
+Next
+AssertTrue(Bool(fits And *es\LineCount > 5), "Text area lines fit the box (" + Str(*es\LineCount) + " lines)")
+AssertTrue(Bool(joined = arText\s + #LF$), "Wrapped lines hold the whole text, each character once")
+KeyFrame(#PB_Shortcut_Home, 0, #True) : AreaFrame(@arText)
+KeyFrame(#PB_Shortcut_Down) : AreaFrame(@arText)
+AssertTrue(Bool(*es\Caret = *es\LineStart(1)), "Down goes to the next visible line (" + Str(*es\Caret) + ")")
+KeyFrame(#PB_Shortcut_End) : AreaFrame(@arText) : KeyFrame(#PB_Shortcut_Home) : AreaFrame(@arText)
+AssertTrue(Bool(*es\Caret = *es\LineStart(1)), "End and Home stay in the visible line")
+KeyFrame(#PB_Shortcut_Up, 0, #False, #True) : AreaFrame(@arText) : KeyFrame(0, '!') : AreaFrame(@arText)
+AssertTrue(Bool(Left(arText\s, 1) = "!" And FindString(arText\s, "aaaa") = 0), "Shift+Up selects a line")
+arText\s = "" : For li5 = 1 To 30 : arText\s + "line " + Str(li5) + #LF$ : Next
+KeyFrame(0) : AreaFrame(@arText) : KeyFrame(#PB_Shortcut_End, 0, #True) : AreaFrame(@arText)
+Define arTop.i = *es\Top
+FrameAt(150, 250, #False, 3) : AreaFrame(@arText) : FrameAt(150, 250) : AreaFrame(@arText) : FrameAt(150, 250) : AreaFrame(@arText)
+AssertTrue(Bool(arTop > 20 And *es\Top = arTop - 6 And Neon_FocusID = 404), "The wheel scrolls away from the caret while typing (" + Str(arTop) + " -> " + Str(*es\Top) + ")")
+KeyFrame(0, 'x') : AreaFrame(@arText)
+AssertTrue(Bool(*es\Top = arTop), "and the next key brings the caret back")
+KeyFrame(#PB_Shortcut_PageUp) : AreaFrame(@arText)
+AssertTrue(Bool(nfAreaLine(*es) = 30 - 4), "Page Up moves a page (" + Str(nfAreaLine(*es)) + ")")
+arText\s = LSet("", 80, "m") : KeyFrame(0) : AreaFrame(@arText, #False) : KeyFrame(#PB_Shortcut_Left) : AreaFrame(@arText, #False)
+AssertTrue(Bool(*es\LineCount = 1 And *es\ScrollX > 100), "Without wrap a long line scrolls sideways")
+
+; --- 8e. A spin box takes a typed number ---
+Procedure.b SpinFrame(*V.Float)
+  Protected r.b = NeonF_SpinBox(405, 100, 300, 200, 40, *V, 0, 20, 5, 0)
+  FrameDone()
+  ProcedureReturn r
+EndProcedure
+Define spinV.f = 10.0, svHit.b
+FreshStart()
+FrameAt(200, 320, #True) : SpinFrame(@spinV) : FrameAt(200, 320) : SpinFrame(@spinV)
+KeyFrame(0, '7') : SpinFrame(@spinV) : KeyFrame(#PB_Shortcut_Return) : svHit = SpinFrame(@spinV)
+AssertTrue(Bool(svHit And Near(spinV, 7)), "A typed number is taken by Return (" + StrF(spinV, 1) + ")")
+FrameAt(200, 320, #True) : SpinFrame(@spinV) : KeyFrame(0, '9') : SpinFrame(@spinV) : KeyFrame(0, 'k') : SpinFrame(@spinV)
+KeyFrame(0, '9') : SpinFrame(@spinV) : FrameAt(600, 600, #True) : SpinFrame(@spinV)
+AssertTrue(Near(spinV, 20), "Leaving the box takes the number inside its range (" + StrF(spinV, 1) + ")")
+FrameAt(5, 700) : SpinFrame(@spinV)
+FrameAt(200, 320, #True) : SpinFrame(@spinV) : KeyFrame(0, '3') : SpinFrame(@spinV) : KeyFrame(#PB_Shortcut_Escape) : SpinFrame(@spinV)
+FrameAt(200, 320, #True) : SpinFrame(@spinV) : KeyFrame(0, '-') : SpinFrame(@spinV) : KeyFrame(#PB_Shortcut_Return) : SpinFrame(@spinV)
+AssertTrue(Near(spinV, 20), "Escape, and text that is no number, keep the old one (" + StrF(spinV, 1) + ")")
+
+; --- 8f. Table column widths ---
+Define colSel.i = 0, colAsc.i = 1
+FreshStart()
+FrameAt(330, 118, #True) : NeonF_TableBegin(406, 100, 100, 314, 200, "Name|Size", @colSel, @colAsc, 0, 36, "3|1") : NeonF_TableEnd() : FrameDone()
+AssertTrue(Bool(Near(nfTblColX(1), 325) And Near(nfTblColX(2), 400) And colSel = 1), "Table columns take relative widths, and their headers the clicks")
+
+; --- 8g. The reorder list scrolls, by wheel and under a dragged row ---
+Define reoF.i = -1, reoT.i = -1
+Procedure.b ReoFrame(*F.Integer, *To.Integer)
+  Protected i.i, r.b
+  NeonF_ReorderBegin(407, 100, 100, 240, 160, 40, 10)
+  For i = 0 To 9 : If NeonF_ReorderItem(i, "Row " + Str(i), "", *F, *To) : r = #True : EndIf : Next
+  NeonF_ReorderEnd() : FrameDone()
+  ProcedureReturn r
+EndProcedure
+FreshStart()
+FrameAt(150, 125, #False, -1) : ReoFrame(@reoF, @reoT)
+AssertTrue(Near(nfReoScroll("407"), 40), "The reorder list scrolls by the wheel (" + StrF(nfReoScroll("407"), 1) + ")")
+FrameAt(150, 125, #True) : ReoFrame(@reoF, @reoT)
+AssertTrue(Bool(nfReoDragIdx = 1), "and the row under the pointer is the scrolled one")
+Define reoI.i, reoHit.b
+For reoI = 1 To 120 : FrameAt(150, 255, #True) : ReoFrame(@reoF, @reoT) : Next
+FrameAt(150, 255) : reoHit = ReoFrame(@reoF, @reoT)
+AssertTrue(Bool(reoHit And reoF = 1 And reoT = 9), "A row held at the edge scrolls the list to its end (" + Str(reoF) + " -> " + Str(reoT) + ")")
+
+; --- 8h. The keyboard's focus ---
+Procedure.i ButtonsFrame(*Txt.String)
+  Protected r.i = 0
+  If NeonF_Button(100, 100, 140, 40, "First") : r = 1 : EndIf
+  NeonF_TextField(408, 100, 160, 240, 40, *Txt)
+  If NeonF_Button(100, 220, 140, 40, "Last") : r = 2 : EndIf
+  FrameDone()
+  ProcedureReturn r
+EndProcedure
+Define keyText.String, kHit.i
+FreshStart()
+KeyFrame(0) : NeonF_KeyboardNav(0.016) : ButtonsFrame(@keyText)
+KeyFrame(#PB_Shortcut_Tab) : NeonF_KeyboardNav(0.016) : ButtonsFrame(@keyText)
+KeyFrame(0) : NeonF_KeyboardNav(0.016)
+AssertTrue(Bool(Neon_NavOn And Near(Neon_NavY, 100)), "The focus stays after the frame of the Tab key")
+ButtonsFrame(@keyText)
+KeyFrame(#PB_Shortcut_Return) : NeonF_KeyboardNav(0.016) : kHit = ButtonsFrame(@keyText)
+AssertTrue(Bool(kHit = 1), "Return presses the focused button")
+KeyFrame(#PB_Shortcut_Tab) : NeonF_KeyboardNav(0.016) : ButtonsFrame(@keyText)
+KeyFrame(#PB_Shortcut_Space, ' ') : NeonF_KeyboardNav(0.016) : ButtonsFrame(@keyText)
+AssertTrue(Bool(Neon_FocusID = 408 And keyText\s = " "), "Tab gives a text field the keyboard, and Space is typed there")
+KeyFrame(#PB_Shortcut_Tab) : NeonF_KeyboardNav(0.016) : ButtonsFrame(@keyText)
+KeyFrame(#PB_Shortcut_Space, ' ') : NeonF_KeyboardNav(0.016) : kHit = ButtonsFrame(@keyText)
+AssertTrue(Bool(kHit = 2 And Neon_FocusID = 0), "Tab leaves the field and Space presses the next button")
+KeyFrame(#PB_Shortcut_Tab, 0, #False, #True) : NeonF_KeyboardNav(0.016) : ButtonsFrame(@keyText)
+AssertTrue(Bool(Neon_FocusID = 408), "Shift+Tab goes back")
+FrameAt(300, 600) : NeonF_KeyboardNav(0.016)
+AssertTrue(Bool(Not Neon_NavOn), "Moving the mouse ends the keyboard's focus")
+ButtonsFrame(@keyText)
+
+Define dropV.i = 0, dkHit.b
+FreshStart()
+FrameAt(600, 120, #True) : NeonF_Dropdown(409, 500, 100, 200, 40, "Red|Green|Blue", @dropV) : FrameDone()
+KeyFrame(#PB_Shortcut_Down) : NeonF_Dropdown(409, 500, 100, 200, 40, "Red|Green|Blue", @dropV) : FrameDone()
+KeyFrame(#PB_Shortcut_Down) : NeonF_Dropdown(409, 500, 100, 200, 40, "Red|Green|Blue", @dropV) : FrameDone()
+KeyFrame(#PB_Shortcut_Return) : NeonF_Dropdown(409, 500, 100, 200, 40, "Red|Green|Blue", @dropV) : FrameDone()
+KeyFrame(0) : dkHit = NeonF_Dropdown(409, 500, 100, 200, 40, "Red|Green|Blue", @dropV) : FrameDone()
+AssertTrue(Bool(dkHit And dropV = 1), "Dropdown: the arrows mark, Return takes (" + Str(dropV) + ")")
+
+; --- 8i. What only the mouse reached, by a pad ---
+Procedure PadFrame(Action.i)
+  Neon_ChromeBeginNav(Action, 0.016)
+EndProcedure
+FreshStart()
+KeyFrame(0) : ReoFrame(@reoF, @reoT)
+PadFrame(#NEON_NAV_NEXT) : ReoFrame(@reoF, @reoT)
+PadFrame(#NEON_NAV_ACTIVATE) : ReoFrame(@reoF, @reoT) : PadFrame(#NEON_NAV_NONE) : ReoFrame(@reoF, @reoT)
+PadFrame(#NEON_NAV_DOWN) : reoHit = ReoFrame(@reoF, @reoT)
+AssertTrue(Bool(reoHit And reoF = 0 And reoT = 1), "Pad: a picked-up row moves down")
+PadFrame(#NEON_NAV_DOWN) : reoHit = ReoFrame(@reoF, @reoT)
+AssertTrue(Bool(reoHit And reoF = 1 And reoT = 2), "and goes on moving (" + Str(reoF) + " -> " + Str(reoT) + ")")
+PadFrame(#NEON_NAV_ACTIVATE) : ReoFrame(@reoF, @reoT) : PadFrame(#NEON_NAV_DOWN) : reoHit = ReoFrame(@reoF, @reoT)
+AssertTrue(Bool(Not reoHit), "until it is put down")
+
+Define disHit.b
+FreshStart()
+KeyFrame(0) : NeonF_DismissibleRow(410, 100, 100, 300, 44, "Mail") : FrameDone()
+PadFrame(#NEON_NAV_ACTIVATE) : disHit = NeonF_DismissibleRow(410, 100, 100, 300, 44, "Mail") : FrameDone()
+AssertTrue(Bool(Not disHit And nfDisShown), "Pad: the first press shows a row's action")
+PadFrame(#NEON_NAV_NONE) : NeonF_DismissibleRow(410, 100, 100, 300, 44, "Mail") : FrameDone()
+PadFrame(#NEON_NAV_ACTIVATE) : disHit = NeonF_DismissibleRow(410, 100, 100, 300, 44, "Mail") : FrameDone()
+AssertTrue(disHit, "and the second does it")
+
+FreshStart()
+NeonF_SnackBarShow("Saved", "UNDO", 3.0)
+KeyFrame(0) : FrameDone()
+PadFrame(#NEON_NAV_ACTIVATE) : FrameDone()
+AssertTrue(NeonF_SnackBarAction(), "Pad: the snackbar's action")
+AssertTrue(Bool(Not NeonF_SnackBarAction()), "NeonF_SnackBarAction reports it once")
+
+Define pkH.i = 9, pkM.i = 0, pkI.i
+FreshStart()
+KeyFrame(0) : NeonF_TimePicker(411, 100, 100, 300, 320, @pkH, @pkM) : FrameDone()
+For pkI = 1 To 4 : PadFrame(#NEON_NAV_NEXT) : NeonF_TimePicker(411, 100, 100, 300, 320, @pkH, @pkM) : FrameDone() : Next
+PadFrame(#NEON_NAV_ACTIVATE) : NeonF_TimePicker(411, 100, 100, 300, 320, @pkH, @pkM) : FrameDone()
+AssertTrue(Bool(pkH = 21), "Pad: AM / PM of the time picker (" + Str(pkH) + ")")
+PadFrame(#NEON_NAV_NEXT) : NeonF_TimePicker(411, 100, 100, 300, 320, @pkH, @pkM) : FrameDone()
+PadFrame(#NEON_NAV_RIGHT) : NeonF_TimePicker(411, 100, 100, 300, 320, @pkH, @pkM) : FrameDone()
+AssertTrue(Bool(pkH = 22), "Pad: Right turns the dial an hour (" + Str(pkH) + ")")
+
+; --- 8j. Widgets that take the pointer, not checked by name before ---
+FreshStart()
+FrameAt(130, 130, #True) : AssertTrue(NeonF_FAB(100, 100, 56, #NEONF_ICON_PLUS), "NeonF_FAB clicks") : FrameDone()
+FrameAt(5, 700) : FrameDone()
+FrameAt(120, 120, #True) : AssertTrue(NeonF_IconButton(100, 100, 40, #NEONF_ICON_EDIT), "NeonF_IconButton clicks") : FrameDone()
+Define sbTop.i = 0
+FreshStart()
+FrameAt(105, 110, #True) : NeonF_ScrollBarV(412, 100, 100, 10, 200, 100, 10, @sbTop) : FrameDone()
+FrameAt(105, 199, #True) : NeonF_ScrollBarV(412, 100, 100, 10, 200, 100, 10, @sbTop) : FrameDone()
+AssertTrue(Bool(sbTop > 40 And sbTop < 50), "NeonF_ScrollBarV drags its thumb (" + Str(sbTop) + ")")
+sbTop = 0 : FreshStart()
+FrameAt(290, 105, #True) : NeonF_ScrollBarH(413, 100, 100, 200, 10, 100, 10, @sbTop) : FrameDone()
+AssertTrue(Bool(sbTop = 10), "NeonF_ScrollBarH pages from its track (" + Str(sbTop) + ")")
+NeonF_LayoutColumn(10, 20, 100, 200, 6, 4)
+NeonF_LayoutNext(50, 30, @ax, @ay) : NeonF_LayoutNext(50, 30, @bx, @by) : NeonF_LayoutEnd()
+AssertTrue(Bool(Near(ax, 14) And Near(ay, 24) And Near(by, 60)), "NeonF_LayoutColumn stacks its items")
+
+; --- 8k. Pixels: nested clips and the shapes not checked by name before ---
+Procedure WipeTarget()
+  glDisable_(#GL_SCISSOR_TEST)
+  glClearColor_(0.0, 0.0, 0.0, 1.0)
+  glClear_(#GL_COLOR_BUFFER_BIT)
+EndProcedure
+Macro Shot() : glReadPixels_(0, 0, 256, 256, #GL_RGBA, #GL_UNSIGNED_BYTE, *px5) : EndMacro
+Procedure.i Lum(*Buf, X.i, Y.i)
+  ProcedureReturn ReadPx(*Buf, 256, 256, X, Y, 0) + ReadPx(*Buf, 256, 256, X, Y, 1) + ReadPx(*Buf, 256, 256, X, Y, 2)
+EndProcedure
+Define *rt5 = GL_CreateRenderTarget(256, 256, #False), *px5 = AllocateMemory(256 * 256 * 4)
+AssertTrue(Bool(*rt5 <> 0 And *px5 <> 0), "Create FBO for Wave 5 pixel proofs")
+If *rt5 And *px5
+  GL_BeginRenderTarget(*rt5)
+  Util_BaseWidth = 256 : Util_BaseHeight = 256
+  GL_ViewportX = 0 : GL_ViewportY = 0 : GL_ViewportW = 256 : GL_ViewportH = 256
+  FreshStart()
+  NeonF_ThemeDark()
+  Define *th.NeonFTheme = @NeonF_Theme
+
+  WipeTarget() : FrameAt(0, 0)
+  Define nestY.f = 0.0, nestT.String : nestT\s = "x"
+  NeonF_ScrollViewBegin(414, 20, 20, 200, 100, 400, @nestY, 0, #False, #False)
+  NeonF_TextField(415, 30, 30, 120, 30, @nestT)
+  NeonF_RoundRect(40, 90, 40, 100, 0, 1.0, 1.0, 1.0)         ; begins inside the view, ends far below it
+  NeonF_ScrollViewEnd()
+  NeonF_RoundRect(200, 200, 20, 20, 0, 1.0, 1.0, 1.0)
+  FrameDone() : Shot()
+  AssertTrue(Bool(Lum(*px5, 60, 105) > 700 And Lum(*px5, 60, 150) = 0), "A text field in a scroll view leaves the view's clip in force")
+  AssertTrue(Bool(Lum(*px5, 210, 210) > 700), "and the end of the view ends it")
+
+  WipeTarget() : FrameAt(0, 0)
+  NeonF_RoundRectGrad(20, 20, 200, 60, 0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, #True)
+  NeonF_RoundBorder(20, 100, 60, 60, 8, 3, 1.0, 1.0, 1.0)
+  NeonF_RoundBorder4(100, 100, 60, 60, 8, 8, 0, 0, 3, 1.0, 1.0, 1.0)
+  NeonF_Segment(180, 130, 230, 130, 6, 1.0, 1.0, 1.0)
+  NeonF_Divider(20, 200, 200)
+  FrameDone() : Shot()
+  AssertTrue(Bool(ReadPx(*px5, 256, 256, 26, 50, 0) > 220 And ReadPx(*px5, 256, 256, 214, 50, 2) > 220), "NeonF_RoundRectGrad runs from the first colour to the second")
+  AssertTrue(Bool(Lum(*px5, 21, 130) > 600 And Lum(*px5, 50, 130) = 0), "NeonF_RoundBorder is a line round an empty middle")
+  AssertTrue(Bool(Lum(*px5, 101, 158) > 600 And Lum(*px5, 101, 101) < 300), "NeonF_RoundBorder4 rounds the corners it is told to")
+  AssertTrue(Bool(Lum(*px5, 205, 130) > 700 And Lum(*px5, 205, 140) = 0), "NeonF_Segment draws its line")
+  AssertTrue(Bool(Lum(*px5, 120, 200) > 20), "NeonF_Divider draws")
+
+  WipeTarget() : FrameAt(0, 0)
+  NeonF_Card(20, 20, 100, 60, "", #NEONF_CARD_FILLED, 0.0, 10)
+  NeonF_Badge(140, 30, "9", #NEONF_BADGE_ERROR)
+  NeonF_LinearProgress(20, 120, 200, 10, 0.5)
+  NeonF_CircularProgress(60, 200, 30, 0.25, 8)
+  NeonF_FieldDecorate(130, 170, 100, 40, "", "Wrong")
+  FrameDone() : Shot()
+  AssertTrue(Bool(Lum(*px5, 70, 50) > 40 And Lum(*px5, 20, 20) < 20), "NeonF_Card fills a rounded surface")
+  Define bdg.i, bdX.i, bdY.i
+  For bdY = 25 To 60 : For bdX = 136 To 180 : If ReadPx(*px5, 256, 256, bdX, bdY, 0) > 150 : bdg + 1 : EndIf : Next : Next
+  AssertTrue(Bool(bdg > 40), "NeonF_Badge draws (" + Str(bdg) + ")")
+  AssertTrue(Bool(Lum(*px5, 70, 125) > Lum(*px5, 190, 125) + 80), "NeonF_LinearProgress fills to its value")
+  AssertTrue(Bool(Lum(*px5, 79, 181) > Lum(*px5, 41, 219) + 80), "NeonF_CircularProgress sweeps its first quarter")
+  AssertTrue(Bool(ReadPx(*px5, 256, 256, 180, 171, 0) > 120 And Lum(*px5, 180, 190) = 0), "NeonF_FieldDecorate borders a field in error")
+
+  WipeTarget() : FrameAt(0, 0)
+  Define vfT.String : vfT\s = "ab"
+  NeonF_ValidatedField(416, 20, 60, 200, 40, @vfT, "    ", "", "Too short")      ; a label of spaces leaves its gap to see
+  FrameDone() : Shot()
+  AssertTrue(Bool(ReadPx(*px5, 256, 256, 44, 60, 0) < 90 And ReadPx(*px5, 256, 256, 150, 60, 0) > 120), "NeonF_ValidatedField keeps its error border off the label")
+
+  WipeTarget()
+  FrameAt(0, 0) : NeonF_Button(60, 60, 100, 40, "B") : FrameDone()
+  WipeTarget()
+  Neon_ChromeBeginNav(#NEON_NAV_NEXT, 0.016) : NeonF_Button(60, 60, 100, 40, "B") : FrameDone() : Shot()
+  AssertTrue(Bool(Lum(*px5, 110, 58) > 200), "NeonF_FocusHalo rings the focused control (" + Str(Lum(*px5, 110, 58)) + ")")
+
+  WipeTarget() : FrameAt(0, 0) : NeonF_FontsInit(1.0)
+  NeonF_Text(#NEONF_TYPE_DISPLAY, 20, 20, "MMM", 1.0, 1.0, 1.0) : FrameDone() : Shot()
+  Define ink5.i
+  For bdY = 20 To 60 : For bdX = 20 To 100 : If Lum(*px5, bdX, bdY) > 500 : ink5 + 1 : EndIf : Next : Next
+  AssertTrue(Bool(ink5 > 100), "NeonF_Text draws in its role's font (" + Str(ink5) + ")")
+  GL_EndRenderTarget(*rt5)
+EndIf
+If *rt5 : GL_FreeRenderTarget(*rt5) : EndIf
+If *px5 : FreeMemory(*px5) : EndIf
+SetClipboardText(ClipWas)
 
 NeonF_Shutdown()
 

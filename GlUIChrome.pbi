@@ -779,13 +779,20 @@ EndProcedure
 
 ; A titled panel: accent tab, header strip, body, hairline border. One
 ; procedure so every panel in a window is identical by construction.
-Procedure Neon_Panel(x.f, y.f, w.f, h.f, title.s, ar.f, ag.f, ab.f, HeaderH.f = 26.0)
+Procedure Neon_Panel(x.f, y.f, w.f, h.f, title.s, ar.f, ag.f, ab.f, HeaderH.f = -1.0)
   Neon_Box(x, y, w, h, Neon_C_PanelR, Neon_C_PanelG, Neon_C_PanelB)
   If title <> ""
+    ; The header is 26 logical units high, or as high as its font needs; without a font of another size and at
+    ; scale 1 the title stands 5 below the top, as it always did.
+    Protected titleH.f = 0.0, titleY.f = Neon_S(5.0) : If *Neon_FontUI : titleH = *Neon_FontUI\LineHeight : EndIf
+    If HeaderH < 0.0
+      HeaderH = Neon_S(26.0) : If titleH + Neon_S(6.0) > HeaderH : HeaderH = titleH + Neon_S(6.0) : EndIf
+    EndIf
+    If (HeaderH - titleH) * 0.5 < titleY : titleY = Int((HeaderH - titleH) * 0.5) : EndIf
     Neon_Box(x, y, w, HeaderH, Neon_C_HeadR, Neon_C_HeadG, Neon_C_HeadB)
-    Neon_Box(x, y, 3, HeaderH, ar, ag, ab)
+    Neon_Box(x, y, Neon_S(3.0), HeaderH, ar, ag, ab)
     Neon_Box(x, y + HeaderH, w, 1, Neon_C_LineR, Neon_C_LineG, Neon_C_LineB)
-    Neon_Text(*Neon_FontUI, x + 12, y + 5, UCase(title), ar, ag, ab)
+    Neon_Text(*Neon_FontUI, x + Neon_S(12.0), y + titleY, UCase(title), ar, ag, ab)
   EndIf
   Neon_Frame(x, y, w, h, Neon_C_LineR, Neon_C_LineG, Neon_C_LineB)
 EndProcedure

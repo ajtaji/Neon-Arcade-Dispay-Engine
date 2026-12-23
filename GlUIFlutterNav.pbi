@@ -37,6 +37,8 @@ Structure nfPopupState
   MeasuredH.f
   OpenedThisFrame.b
   BlockLast.b
+  Seen.b
+  Missed.i           ; frames in a row its NeonF_PopupBegin was not called in
 EndStructure
 
 Global nfSnack.nfSnackState
@@ -195,7 +197,7 @@ Procedure.i NeonF_NavRail(ID.i, X.f, Y.f, W.f, H.f, Labels.s, Icons.s, Selected.
     ico = Val(StringField(Icons, i + 1, "|"))
     hotKey = Neon_HotKey(40, ID, i)
     over = nfCanHit(X + Neon_S(4.0), iy, W - Neon_S(8.0), itemH)
-    If Not NeonF_OverlayBlocksMouse() : Neon_HotZone(X + Neon_S(4.0), iy, W - Neon_S(8.0), itemH, hotKey) : EndIf
+    If Not NeonF_OverlayBlocksMouse() : nfZone(X + Neon_S(4.0), iy, W - Neon_S(8.0), itemH, hotKey) : EndIf
     If over And Neon_MouseClicked : result = i : EndIf
 
     hv = Neon_Animate("nfrailh:" + Str(hotKey), Bool(over), 18.0, 0.0)
@@ -255,7 +257,7 @@ Procedure.i NeonF_NavBar(ID.i, X.f, Y.f, W.f, H.f, Labels.s, Icons.s, Selected.i
     ico = Val(StringField(Icons, i + 1, "|"))
     hotKey = Neon_HotKey(41, ID, i)
     over = nfCanHit(sx, Y, segW, H)
-    If Not NeonF_OverlayBlocksMouse() : Neon_HotZone(sx, Y, segW, H, hotKey) : EndIf
+    If Not NeonF_OverlayBlocksMouse() : nfZone(sx, Y, segW, H, hotKey) : EndIf
     If over And Neon_MouseClicked : result = i : EndIf
 
     hv = Neon_Animate("nfnbarh:" + Str(hotKey), Bool(over), 18.0, 0.0)
@@ -279,8 +281,9 @@ EndProcedure
 ; ----------------------------------------------------------------------------
 ; NAVIGATION DRAWER (Slide-in curved side drawer with scrim)
 ; ----------------------------------------------------------------------------
-Procedure.b NeonF_DrawerBegin(ID.i, *Open.Integer, Width.f = 280.0, Header.s = "", Subtitle.s = "")
+Procedure.b NeonF_DrawerBegin(ID.i, *Open.Integer, Width.f = -1.0, Header.s = "", Subtitle.s = "")
   If Not *Open : ProcedureReturn #False : EndIf
+  If Width < 0.0 : Width = Neon_S(280.0) : EndIf
   nfEnsureTheme()
   Protected *T.NeonFTheme = @NeonF_Theme
   Protected key.s = Str(ID)
@@ -359,7 +362,7 @@ Procedure.b NeonF_DrawerItem(Label.s, Icon.i = 0, Selected.b = #False, Badge.s =
 
   Protected over.b = Neon_Hit(ix, iy, iw, ih)
   Protected hotKey.i = Neon_HotKey(42, iy, 0)
-  Neon_HotZone(ix, iy, iw, ih, hotKey)
+  nfZone(ix, iy, iw, ih, hotKey)
   Protected hv.f = Neon_Animate("nfdrwi:" + Str(hotKey), Bool(over), 18.0, 0.0)
 
   If Selected
@@ -400,8 +403,9 @@ EndProcedure
 ; ----------------------------------------------------------------------------
 ; POPUP / CONTEXT MENU
 ; ----------------------------------------------------------------------------
-Procedure NeonF_PopupOpen(ID.i, X.f, Y.f, Width.f = 210.0)
-  nfPop\Open = #True
+Procedure NeonF_PopupOpen(ID.i, X.f, Y.f, Width.f = -1.0)
+  If Width < 0.0 : Width = Neon_S(210.0) : EndIf
+  nfPop\Open = #True : nfPop\Missed = 0 : nfPop\MeasuredH = 0.0
   nfPop\ID = ID
   nfPop\X = X : nfPop\Y = Y : nfPop\W = nfMax(Width, Neon_S(120.0))
   nfPop\OpenedThisFrame = #True
@@ -421,6 +425,7 @@ EndProcedure
 Procedure.b NeonF_PopupBegin(ID.i)
   If Not nfPop\Open Or nfPop\ID <> ID : ProcedureReturn #False : EndIf
   nfEnsureTheme()
+  nfPop\Seen = #True
   Protected *T.NeonFTheme = @NeonF_Theme
   Protected h.f = nfPop\MeasuredH
   If h < Neon_S(44.0) : h = Neon_S(120.0) : Neon_AnimationActive = #True : EndIf
@@ -457,7 +462,7 @@ Procedure.b NeonF_PopupItem(Label.s, Icon.i = 0, Shortcut.s = "", Checked.b = #F
 
   Protected over.b = Bool(Enabled And Neon_Hit(rx, ry, rw, rowH))
   Protected hotKey.i = Neon_HotKey(43, nfPop\ID, ry)
-  If Enabled : Neon_HotZone(rx, ry, rw, rowH, hotKey) : EndIf
+  If Enabled : nfZone(rx, ry, rw, rowH, hotKey) : EndIf
 
   If over
     NeonF_RoundRect(rx, ry + Neon_S(1.0), rw, rowH - Neon_S(2.0), Neon_S(*T\RadiusSmall),
@@ -512,6 +517,38 @@ Procedure NeonF_PopupEnd()
 EndProcedure
 
 ; ----------------------------------------------------------------------------
+; THE MENU OF A TEXT INPUT (right click: Cut, Copy, Paste, Select all)
+; ----------------------------------------------------------------------------
+; The words a program may put in its own language.
+Global NeonF_WordCut.s = "Cut", NeonF_WordCopy.s = "Copy", NeonF_WordPaste.s = "Paste", NeonF_WordSelectAll.s = "Select all"
+
+#nfEditMenuID = $7FFE0001
+Global nfEditMenuFor.i, nfEditMenuText.b, nfEditMenuSel.b, nfEditMenuSecret.b, nfEditMenuFixed.b
+
+Procedure nfEditMenuOpen(ID.i, HasText.b, HasSelection.b, Secret.b, ReadOnly.b)
+  nfEditMenuFor = ID : nfEditMenuText = HasText : nfEditMenuSel = HasSelection : nfEditMenuSecret = Secret : nfEditMenuFixed = ReadOnly
+  NeonF_PopupOpen(#nfEditMenuID, Neon_MX, Neon_MY, Neon_S(210.0))
+EndProcedure
+
+Procedure nfEditMenuDraw()
+  Protected cmd.i = 0
+  If Not nfPop\Open Or nfPop\ID <> #nfEditMenuID : ProcedureReturn : EndIf
+  If NeonF_PopupBegin(#nfEditMenuID)
+    If Not nfEditMenuFixed
+      If NeonF_PopupItem(NeonF_WordCut, 0, "Ctrl+X", #False, Bool(nfEditMenuSel And Not nfEditMenuSecret)) : cmd = #PB_Shortcut_X : EndIf
+    EndIf
+    If NeonF_PopupItem(NeonF_WordCopy, #NEONF_ICON_COPY, "Ctrl+C", #False, Bool(nfEditMenuSel And Not nfEditMenuSecret)) : cmd = #PB_Shortcut_C : EndIf
+    If Not nfEditMenuFixed
+      If NeonF_PopupItem(NeonF_WordPaste, 0, "Ctrl+V") : cmd = #PB_Shortcut_V : EndIf
+    EndIf
+    NeonF_PopupSeparator()
+    If NeonF_PopupItem(NeonF_WordSelectAll, 0, "Ctrl+A", #False, nfEditMenuText) : cmd = #PB_Shortcut_A : EndIf
+    NeonF_PopupEnd()
+  EndIf
+  If cmd : nfEditCmd = cmd : nfEditCmdID = nfEditMenuFor : Neon_AnimationActive = #True : EndIf
+EndProcedure
+
+; ----------------------------------------------------------------------------
 ; SEARCH BAR (Material 3 pill search box with clear button & suggestions)
 ; ----------------------------------------------------------------------------
 Procedure.b NeonF_SearchBar(ID.i, X.f, Y.f, W.f, H.f, *Query.String, Placeholder.s = "Search...", *CaretPos.Integer = 0, Suggestions.s = "")
@@ -549,11 +586,11 @@ Procedure.b NeonF_SearchBar(ID.i, X.f, Y.f, W.f, H.f, *Query.String, Placeholder
   ; Inner interactive text area (seamless, no extra outline)
   Protected ix.f = X + Neon_S(34.0), iw.f = nfMax(W - Neon_S(34.0) - clearReserve, Neon_S(24.0))
   Protected zone.i = Neon_HotKey(9, ID, 0)
-  If Not blocked : Neon_HotZone(ix, Y, iw, H, zone) : EndIf
+  If Not blocked : nfZone(ix, Y, iw, H, zone) : EndIf
   Protected *f.GLFont = *Neon_FontUI
   Protected *S.nfEditState = nfEditFor(ID, *Query, *CaretPos)
   Protected submitted.b = nfEditLine(ID, *S, *Query, *CaretPos, *f, ix + Neon_S(4.0), nfMax(iw - Neon_S(8.0), 1.0), "",
-                                     Bool(Not blocked And Neon_Hit(ix, Y, iw, H)), Neon_Hit(X, Y, W, H), zone, #True)
+                                     Bool(Not blocked And nfHit(ix, Y, iw, H)), Neon_Hit(X, Y, W, H), zone, #True)
   Protected focused.b = nfEdFocused
 
   If focused
@@ -572,7 +609,7 @@ Procedure.b NeonF_SearchBar(ID.i, X.f, Y.f, W.f, H.f, *Query.String, Placeholder
     If nfSearchPop\ID <> ID : nfSuggestReset(@nfSearchPop) : nfSearchPop\ID = ID : EndIf
     If nfEdChanged : nfSearchPop\Shut = #False : nfSearchPop\Hi = -1 : nfSearchPop\Scroll = 0 : EndIf
     If submitted : nfSearchPop\Shut = #True : EndIf
-    nfSearchPop\Open = Bool(Not nfSearchPop\Shut)
+    nfSearchPop\Open = Bool(Not nfSearchPop\Shut) : nfSearchPop\Seen = #True
     nfSearchPop\X = X : nfSearchPop\Y = Y : nfSearchPop\W = W : nfSearchPop\H = H
     nfSearchPop\Options = Suggestions
     nfSearchPop\Text = *Query
@@ -622,7 +659,7 @@ Procedure.i NeonF_Stepper(ID.i, X.f, Y.f, W.f, H.f, Steps.s, ActiveStep.i, Click
     hotKey = Neon_HotKey(44, ID, i)
     over = Bool(Clickable And nfCanHit(cx - circR - Neon_S(12.0), Y, (circR + Neon_S(12.0)) * 2.0, H))
     If Clickable And Not NeonF_OverlayBlocksMouse()
-      Neon_HotZone(cx - circR - Neon_S(12.0), Y, (circR + Neon_S(12.0)) * 2.0, H, hotKey)
+      nfZone(cx - circR - Neon_S(12.0), Y, (circR + Neon_S(12.0)) * 2.0, H, hotKey)
     EndIf
     If over And Neon_MouseClicked : result = i : EndIf
 
@@ -674,7 +711,7 @@ EndProcedure
 ; ----------------------------------------------------------------------------
 Procedure NeonF_Tooltip(Key.s, X.f, Y.f, W.f, H.f, Text.s, DelaySec.f = 0.45)
   If Text = "" : ProcedureReturn : EndIf
-  If Neon_Hit(X, Y, W, H) And Not NeonF_OverlayBlocksMouse()
+  If nfCanHit(X, Y, W, H)
     If nfTip\HoverKey <> Key
       nfTip\HoverKey = Key
       nfTip\HoverTime = nfClamp(Neon_DeltaTime, 0.0, 0.05)
@@ -698,8 +735,9 @@ EndProcedure
 ; ----------------------------------------------------------------------------
 ; BOTTOM SHEET (Curved top-corner sliding sheet with drag handle pill)
 ; ----------------------------------------------------------------------------
-Procedure.b NeonF_BottomSheetBegin(ID.i, *Open.Integer, Height.f = 260.0, Title.s = "", Modal.b = #True)
+Procedure.b NeonF_BottomSheetBegin(ID.i, *Open.Integer, Height.f = -1.0, Title.s = "", Modal.b = #True)
   If Not *Open : ProcedureReturn #False : EndIf
+  If Height < 0.0 : Height = Neon_S(260.0) : EndIf
   nfEnsureTheme()
   Protected *T.NeonFTheme = @NeonF_Theme
   Protected key.s = Str(ID)
@@ -819,6 +857,11 @@ Procedure nfOverlayFlushNav()
 
   nfDrawerBlockLast = nfDrawerBlock : nfDrawerBlock = #False
   nfSheetBlockLast  = nfSheetBlock  : nfSheetBlock  = #False
+  nfEditMenuDraw()
+  ; a menu whose NeonF_PopupBegin is no longer called would hold the pointer for good
+  If nfPop\Seen : nfPop\Missed = 0 : Else : nfPop\Missed + 1 : EndIf
+  nfPop\Seen = #False
+  If nfPop\Open And nfPop\Missed >= 3 : nfPop\Open = #False : EndIf
   nfPop\BlockLast   = nfPop\Open
 
   ; 1. SearchBar suggestions popup
@@ -866,7 +909,7 @@ Procedure nfOverlayFlushNav()
       If nfSnack\ActionLabel <> ""
         Protected abX.f = snX + snW - actW - Neon_S(8.0), abY.f = snY + Neon_S(7.0), abH.f = snH - Neon_S(14.0)
         Protected abOver.b = Neon_Hit(abX, abY, actW, abH)
-        Neon_HotZone(abX, abY, actW, abH, Neon_HotKey(58, 0, 0))
+        nfZone(abX, abY, actW, abH, Neon_HotKey(58, 0, 0))
         If abOver
           NeonF_RoundRect(abX, abY, actW, abH, abH * 0.5, fgR, fgG, fgB, 0.16 * visA)
           If Neon_MouseClicked

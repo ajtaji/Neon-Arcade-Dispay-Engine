@@ -14,7 +14,6 @@ GL_HostPrepare()
 #WinFlags = #PB_Window_SystemMenu | #PB_Window_ScreenCentered | #PB_Window_SizeGadget
 Define Gadget.i = OpenGLWindow("Curved UI", 860, 520, #WinFlags)
 If Gadget = 0 : End 1 : EndIf
-Define Win.i = Util_MainWindowID
 CompilerIf #PB_Compiler_OS = #PB_OS_Linux
   If Not Neon_UseFaceSet(#NEON_FACES_OPEN, #Engine$ + "assets/fonts/") : End 1 : EndIf   ; Segoe UI is Windows' own
 CompilerEndIf
@@ -23,25 +22,17 @@ NeonF_ThemeFromSeed(0.24, 0.62, 0.94, #True)
 NeonF_Init()
 
 Define Dark.i = 1, Level.f = 0.65, Preset.i = 0, Seg.i = 0, OpenDlg.b = #False
-Define Name.String, Caret.i = 0, Event.i, Down.b, Wheel.i, Key.i, Char.i, Quit.i
+Define Name.String, Caret.i = 0, Event.i, Quit.i
 Define Last.q = GL_Micros(), Now.q, Dt.f
 Name\s = "Arcade"
 
 Repeat
-  Wheel = 0 : Key = 0 : Char = 0
   Repeat
     Event = WindowEvent()
+    NeonF_HostEvent(Event)                 ; mouse, wheel, keys, fingers
     Select Event
       Case #PB_Event_CloseWindow : Quit = #True
       Case #PB_Event_SizeWindow, #PB_Event_MoveWindow : NeonF_HostFit(Gadget, 860, 520)
-      Case #PB_Event_Gadget
-        Select EventType()
-          Case #PB_EventType_LeftButtonDown : Down = #True
-          Case #PB_EventType_LeftButtonUp   : Down = #False
-          Case #PB_EventType_MouseWheel     : Wheel + GetGadgetAttribute(Gadget, #PB_OpenGL_WheelDelta)
-          Case #PB_EventType_KeyDown        : Key = GetGadgetAttribute(Gadget, #PB_OpenGL_Key)
-          Case #PB_EventType_Input          : Char = GetGadgetAttribute(Gadget, #PB_OpenGL_Input)
-        EndSelect
     EndSelect
   Until Event = 0
   Now = GL_Micros() : Dt = (Now - Last) / 1000000.0 : Last = Now
@@ -52,7 +43,7 @@ Repeat
   glClearColor_(NeonF_Theme\SurfaceR, NeonF_Theme\SurfaceG, NeonF_Theme\SurfaceB, 1.0)
   glClear_(#GL_COLOR_BUFFER_BIT)
 
-  Neon_ChromeBeginFrame(WindowMouseX(Win), WindowMouseY(Win), Down, Wheel, Key, Char, Dt)
+  NeonF_HostFrame(Dt)                      ; in place of Neon_ChromeBeginFrame; Tab moves the focus
 
   NeonF_Card(Neon_S(24), Neon_S(24), Neon_S(390), Neon_S(470), "Controls", #NEONF_CARD_ELEVATED, 2.0)
   If NeonF_Switch(1, Neon_S(44), Neon_S(86), @Dark, "Dark Theme")

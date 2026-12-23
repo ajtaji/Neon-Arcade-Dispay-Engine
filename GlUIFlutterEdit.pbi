@@ -57,6 +57,7 @@ Structure nfSuggestState
   BlockLast.b
   Hi.i                              ; the marked row (-1 = none)
   Scroll.i
+  Seen.b                            ; its input was drawn this frame
   Picked.b                          ; a row was clicked: the input reports it on its next call
   PtrX.f : PtrY.f
   List Rows.s()
@@ -74,15 +75,80 @@ nfSearchPop\Hi = -1 : nfCombo\Hi = -1
 Global nfEdFocused.b, nfEdChanged.b, nfEdShown.b, nfEdEscaped.b, nfEdPlace.b, nfEdExtend.b
 Global nfEdText.s, nfEdCaretX.f, nfEdSelX1.f, nfEdSelX2.f, nfEdTextW.f
 Global nfAreaAtEnd.b
+Global nfEdClicks.i                                          ; clicks on this place in a row, 0 when this frame has none
+Global nfClickMs.q, nfClickN.i, nfClickX.f, nfClickY.f, nfClickID.i
+Global nfEditCmd.i = 0, nfEditCmdID.i = 0                    ; what the input's menu asks of it: a key, as with Ctrl
 
 Procedure nfResetEdit()
   ClearMap(nfEdits())
   nfEditDragID = 0 : nfEditDragT = 0.0
   nfNavWant = #False : NeonF_KeyShift = #False
+  nfClickN = 0 : nfClickID = 0 : nfEditCmd = 0 : nfEditCmdID = 0
 EndProcedure
 
 Procedure.b nfShift()
   ProcedureReturn Bool(NeonF_KeyShift Or GL_KeyHeld(#GL_Key_Shift))
+EndProcedure
+
+; Is this frame's key a shortcut with Ctrl? Not when AltGr made a character with it: Windows reports AltGr as Ctrl and
+; Alt held together. A shortcut comes with no character, a control character or the key's own letter.
+Procedure.b nfCtrlKey()
+  If Not Neon_KeyCtrl : ProcedureReturn #False : EndIf
+  If Neon_KeyChar >= 32 And UCase(Chr(Neon_KeyChar)) <> UCase(Chr(Neon_KeyCode & $FFFF)) : ProcedureReturn #False : EndIf
+  If Neon_KeyCode And GL_KeyHeld(#GL_Key_Alt) : ProcedureReturn #False : EndIf
+  ProcedureReturn #True
+EndProcedure
+
+; ----------------------------------------------------------------------------
+; WORDS
+; ----------------------------------------------------------------------------
+; 0 = space, 1 = part of a word, 2 = a sign
+Procedure.i nfCharKind(c.i)
+  If c <= 32 Or c = 160 : ProcedureReturn 0 : EndIf
+  If (c >= '0' And c <= '9') Or (c >= 'a' And c <= 'z') Or (c >= 'A' And c <= 'Z') Or c = '_' : ProcedureReturn 1 : EndIf
+  If c < 192 And c <> 170 And c <> 181 And c <> 186 : ProcedureReturn 2 : EndIf
+  If c = 215 Or c = 247 Or (c >= $2000 And c <= $206F) Or (c >= $3000 And c <= $303F) : ProcedureReturn 2 : EndIf
+  ProcedureReturn 1
+EndProcedure
+
+Procedure.i nfWordBefore(Text.s, Pos.i)
+  Protected kind.i
+  While Pos > 0 And nfCharKind(Asc(Mid(Text, Pos, 1))) = 0 : Pos - 1 : Wend
+  If Pos > 0 : kind = nfCharKind(Asc(Mid(Text, Pos, 1))) : EndIf
+  While Pos > 0 And nfCharKind(Asc(Mid(Text, Pos, 1))) = kind : Pos - 1 : Wend
+  ProcedureReturn Pos
+EndProcedure
+
+Procedure.i nfWordAfter(Text.s, Pos.i)
+  Protected n.i = Len(Text), kind.i
+  If Pos < n : kind = nfCharKind(Asc(Mid(Text, Pos + 1, 1))) : EndIf
+  While kind And Pos < n And nfCharKind(Asc(Mid(Text, Pos + 1, 1))) = kind : Pos + 1 : Wend
+  While Pos < n And nfCharKind(Asc(Mid(Text, Pos + 1, 1))) = 0 : Pos + 1 : Wend
+  ProcedureReturn Pos
+EndProcedure
+
+; The word, the run of signs or the space around Pos.
+Procedure nfWordAt(Text.s, Pos.i, *From.Integer, *To.Integer)
+  Protected n.i = Len(Text), a.i = Pos, b.i = Pos, kind.i
+  If n = 0 : *From\i = 0 : *To\i = 0 : ProcedureReturn : EndIf
+  If Pos >= n Or (Pos > 0 And nfCharKind(Asc(Mid(Text, Pos + 1, 1))) = 0) : a = Pos - 1 : b = Pos - 1 : EndIf
+  If a < 0 : a = 0 : b = 0 : EndIf
+  kind = nfCharKind(Asc(Mid(Text, a + 1, 1)))
+  While a > 0 And nfCharKind(Asc(Mid(Text, a, 1))) = kind : a - 1 : Wend
+  While b < n And nfCharKind(Asc(Mid(Text, b + 1, 1))) = kind : b + 1 : Wend
+  *From\i = a : *To\i = b
+EndProcedure
+
+; One more click on this place, or the first.
+Procedure.i nfClicks(ID.i)
+  Protected now.q = ElapsedMilliseconds()
+  If ID = nfClickID And now - nfClickMs < 450 And Abs(Neon_MX - nfClickX) < Neon_S(5.0) And Abs(Neon_MY - nfClickY) < Neon_S(5.0)
+    nfClickN + 1
+  Else
+    nfClickN = 1
+  EndIf
+  nfClickID = ID : nfClickMs = now : nfClickX = Neon_MX : nfClickY = Neon_MY
+  ProcedureReturn nfClickN
 EndProcedure
 
 ; ----------------------------------------------------------------------------
@@ -205,11 +271,11 @@ EndProcedure
 
 ; The keys every input understands. Home, End, Return and Escape are the caller's. #True when the text changed.
 Procedure.b nfEditKeys(*S.nfEditState, *Text.String, Multi.b, Secret.b)
-  Protected lo.i, hi.i, clip.s, changed.b = #False, shift.b = #False
+  Protected lo.i, hi.i, clip.s, changed.b = #False, shift.b = #False, ctrl.b = nfCtrlKey(), place.i
   If Neon_KeyCode : shift = nfShift() : EndIf
   nfEditRange(*S, @lo, @hi)
 
-  If Neon_KeyCtrl And Neon_KeyCode
+  If ctrl And Neon_KeyCode
     Select Neon_KeyCode
       Case #PB_Shortcut_A
         *S\Anchor = 0 : *S\Caret = Len(*Text\s) : *S\Kind = 0 : *S\GoalX = -1.0 : *S\AtLineEnd = #False
@@ -246,8 +312,9 @@ Procedure.b nfEditKeys(*S.nfEditState, *Text.String, Multi.b, Secret.b)
       If hi > lo
         nfEditReplace(*S, *Text, "", 0, Secret) : changed = #True
       ElseIf *S\Caret > 0
-        If Not Secret : nfEditRemember(*S, 2, #False) : EndIf
-        *S\Anchor = nfEditBefore(*Text\s, *S\Caret)
+        If Not Secret : nfEditRemember(*S, 2, ctrl) : EndIf
+        If Not ctrl : place = nfEditBefore(*Text\s, *S\Caret) : ElseIf Secret : place = 0 : Else : place = nfWordBefore(*Text\s, *S\Caret) : EndIf
+        *S\Anchor = place
         nfEditPut(*S, *Text, "") : changed = #True
       EndIf
       Neon_KeyCode = 0
@@ -255,16 +322,27 @@ Procedure.b nfEditKeys(*S.nfEditState, *Text.String, Multi.b, Secret.b)
       If hi > lo
         nfEditReplace(*S, *Text, "", 0, Secret) : changed = #True
       ElseIf *S\Caret < Len(*Text\s)
-        If Not Secret : nfEditRemember(*S, 3, #False) : EndIf
-        *S\Anchor = nfEditAfter(*Text\s, *S\Caret)
+        If Not Secret : nfEditRemember(*S, 3, ctrl) : EndIf
+        If Not ctrl : place = nfEditAfter(*Text\s, *S\Caret) : ElseIf Secret : place = Len(*Text\s) : Else : place = nfWordAfter(*Text\s, *S\Caret) : EndIf
+        *S\Anchor = place
         nfEditPut(*S, *Text, "") : changed = #True
       EndIf
       Neon_KeyCode = 0
     Case #PB_Shortcut_Left
-      If hi > lo And Not shift : nfEditMove(*S, lo, #False) : Else : nfEditMove(*S, nfEditBefore(*Text\s, *S\Caret), shift) : EndIf
+      If hi > lo And Not shift And Not ctrl
+        place = lo
+      ElseIf Not ctrl : place = nfEditBefore(*Text\s, *S\Caret)
+      ElseIf Secret : place = 0
+      Else : place = nfWordBefore(*Text\s, *S\Caret) : EndIf
+      nfEditMove(*S, place, shift)
       Neon_KeyCode = 0
     Case #PB_Shortcut_Right
-      If hi > lo And Not shift : nfEditMove(*S, hi, #False) : Else : nfEditMove(*S, nfEditAfter(*Text\s, *S\Caret), shift) : EndIf
+      If hi > lo And Not shift And Not ctrl
+        place = hi
+      ElseIf Not ctrl : place = nfEditAfter(*Text\s, *S\Caret)
+      ElseIf Secret : place = Len(*Text\s)
+      Else : place = nfWordAfter(*Text\s, *S\Caret) : EndIf
+      nfEditMove(*S, place, shift)
       Neon_KeyCode = 0
   EndSelect
 
@@ -289,9 +367,14 @@ Procedure.b nfEditBlocked(ID.i)
 EndProcedure
 
 ; Who has the keyboard after this frame's click or Tab; nfEdPlace: the caret goes to the pointer.
-Procedure.b nfEditFocus(ID.i, *S.nfEditState, *Text.String, Over.b, Inside.b, Zone.i, Enabled.b)
+Procedure.b nfEditFocus(ID.i, *S.nfEditState, *Text.String, Over.b, Inside.b, Zone.i, Enabled.b, Secret.b = #False)
   Protected focused.b = Bool(Enabled And Neon_FocusID = ID)
-  nfEdPlace = #False : nfEdExtend = #False
+  nfEdPlace = #False : nfEdExtend = #False : nfEdClicks = 0
+  If nfEditCmd And nfEditCmdID = ID And Enabled                 ; picked in its menu: the same as the keys
+    Neon_FocusID = ID : focused = #True
+    Neon_KeyCode = nfEditCmd : Neon_KeyChar = 0 : Neon_KeyCtrl = #True
+    nfEditCmd = 0 : nfEditCmdID = 0
+  EndIf
 
   If Enabled And nfNavWant And Neon_NavID = Zone
     Neon_FocusID = ID : focused = #True
@@ -303,6 +386,7 @@ Procedure.b nfEditFocus(ID.i, *S.nfEditState, *Text.String, Over.b, Inside.b, Zo
         nfEditMove(*S, Len(*Text\s), #False)      ; pressed by a pad or a key: there is no pointer to go to
       Else
         nfEdPlace = #True : nfEdExtend = nfShift() : nfEditDragID = ID : nfEditDragT = 0.0
+        nfEdClicks = nfClicks(ID) : If nfEdExtend : nfEdClicks = 1 : nfClickN = 1 : EndIf
       EndIf
     ElseIf focused And Not Inside And Not NeonF_OverlayBlocksMouse()
       Neon_FocusID = 0 : focused = #False
@@ -313,6 +397,13 @@ Procedure.b nfEditFocus(ID.i, *S.nfEditState, *Text.String, Over.b, Inside.b, Zo
     Else
       nfEditDragID = 0
     EndIf
+  EndIf
+
+  If Enabled And NeonF_RightClicked And Over
+    NeonF_RightClicked = #False
+    Neon_FocusID = ID : focused = #True : nfEdShown = #True
+    If *S\Anchor = *S\Caret : nfEdPlace = #True : EndIf          ; keep what is selected, else go to the pointer
+    nfEditMenuOpen(ID, Bool(*Text\s <> ""), Bool(*S\Anchor <> *S\Caret), Secret, #False)
   EndIf
 
   If Neon_TextAllID = ID                          ; the chrome's way to ask for the whole text
@@ -364,7 +455,7 @@ Procedure.b nfEditLine(ID.i, *S.nfEditState, *Text.String, *CaretPos.Integer, *f
                        Over.b, Inside.b, Zone.i, Enabled.b)
   Protected submitted.b = #False, px.f, pos.i, lo.i, hi.i
   nfEdChanged = #False : nfEdShown = #False : nfEdEscaped = #False
-  nfEdFocused = nfEditFocus(ID, *S, *Text, Over, Inside, Zone, Enabled)
+  nfEdFocused = nfEditFocus(ID, *S, *Text, Over, Inside, Zone, Enabled, Bool(Mask <> ""))
 
   nfEdText = nfEditMasked(*Text\s, Mask)
   If nfEdPlace And *f
@@ -376,6 +467,11 @@ Procedure.b nfEditLine(ID.i, *S.nfEditState, *Text.String, *CaretPos.Integer, *f
       EndIf
     EndIf
     nfEditMove(*S, pos, nfEdExtend)
+    If nfEdClicks >= 3 Or (nfEdClicks = 2 And Mask <> "")
+      *S\Anchor = 0 : *S\Caret = Len(*Text\s) : nfEditDragID = 0 : If nfEdClicks >= 3 : nfClickN = 0 : EndIf
+    ElseIf nfEdClicks = 2
+      nfWordAt(*Text\s, pos, @lo, @hi) : *S\Anchor = lo : *S\Caret = hi : nfEditDragID = 0
+    EndIf
   EndIf
 
   If nfEdFocused
@@ -573,6 +669,8 @@ EndProcedure
 ; Draws the open list over everything else and takes its clicks.
 Procedure nfSuggestFlush(*P.nfSuggestState, Tag.i, MaxRows.i)
   *P\BlockLast = #False
+  If *P\Open And Not *P\Seen : nfSuggestReset(*P) : EndIf      ; the input is gone, and its text may be too
+  *P\Seen = #False
   If Not *P\Open Or Not *P\Text : ProcedureReturn : EndIf
   Protected *T.NeonFTheme = @NeonF_Theme
   Protected want.s, i.i, cand.s, total.i = CountString(*P\Options, "|") + 1
@@ -622,7 +720,7 @@ Procedure nfSuggestFlush(*P.nfSuggestState, Tag.i, MaxRows.i)
     If SelectElement(*P\Rows(), row) = 0 : Break : EndIf
     rowY = popY + pad + i * rowH
     over = Neon_Hit(*P\X + pad, rowY, rowW, rowH)
-    Neon_HotZone(*P\X + pad, rowY, rowW, rowH, Neon_HotKey(Tag, *P\ID, row))
+    nfZone(*P\X + pad, rowY, rowW, rowH, Neon_HotKey(Tag, *P\ID, row))
     If over And moved : *P\Hi = row : EndIf
     If *P\Hi = row
       NeonF_RoundRect(*P\X + pad, rowY, rowW, rowH, Neon_S(*T\RadiusSmall), *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB, 0.10)

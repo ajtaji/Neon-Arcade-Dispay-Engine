@@ -15,6 +15,11 @@ The optional curved Material-style UI kit (chapter 12 introduces it). Include it
 | `#NEONF_LOG_ROUNDRECT`, `#NEONF_LOG_BORDER`, `#NEONF_LOG_SHADOW`, `#NEONF_LOG_CIRCLE`, `#NEONF_LOG_RING`, `#NEONF_LOG_ARC`, `#NEONF_LOG_SEGMENT`, `#NEONF_LOG_RIPPLE` | 1 to 8 | the primitive kinds recorded in `NeonF_Log()` |
 | `#NEONF_ALIGN_START`, `#NEONF_ALIGN_CENTER`, `#NEONF_ALIGN_END`, `#NEONF_ALIGN_SPACE_BETWEEN`, `#NEONF_ALIGN_SPACE_EVENLY` | 0 to 4 | the main-axis alignment modes of `NeonF_LayoutFlexBegin` |
 | `#NEONF_TYPE_DISPLAY`, `#NEONF_TYPE_HEADLINE`, `#NEONF_TYPE_TITLE`, `#NEONF_TYPE_BODY`, `#NEONF_TYPE_LABEL` | 0 to 4 | the five Material 3 typography scale roles of `NeonF_FontOf` and `NeonF_Text` |
+| `#NEONF_SIZE_BUTTON`, `#NEONF_SIZE_CHIP`, `#NEONF_SIZE_SWITCH`, `#NEONF_SIZE_CHECKBOX`, `#NEONF_SIZE_BADGE`, `#NEONF_SIZE_FIELD`, `#NEONF_SIZE_TEXT`, `#NEONF_SIZE_SMALL`, `#NEONF_SIZE_BOLD` | 0 to 8 | what `NeonF_Measure` measures; the last three are plain text in the UI, small and bold font |
+| `#NEONF_CROSS_START`, `#NEONF_CROSS_CENTER`, `#NEONF_CROSS_END` | 0, 1, 2 | where an item stands across an auto container |
+| `#NEONF_PAGE_SLIDE`, `#NEONF_PAGE_FADE` | 0, 1 | the two ways of `NeonF_PageNext` |
+| `#NEONF_CHART_LINE`, `#NEONF_CHART_AREA`, `#NEONF_CHART_BAR` | 0, 1, 2 | the kinds of `NeonF_ChartSeries` |
+| `#NEONF_TOUCH_IDLE`, `#NEONF_TOUCH_WAIT`, `#NEONF_TOUCH_SCROLL`, `#NEONF_TOUCH_PASS`, `#NEONF_TOUCH_TAP`, `#NEONF_TOUCH_HELD` | 0 to 5 | the values of `NeonF_TouchState` |
 | `#NEONF_CURVE_LINEAR`, `#NEONF_CURVE_EASE_OUT_CUBIC`, `#NEONF_CURVE_EASE_IN_OUT`, `#NEONF_CURVE_EASE_OUT_BACK`, `#NEONF_CURVE_ELASTIC_OUT`, `#NEONF_CURVE_BOUNCE_OUT` | 0 to 5 | the easing curves evaluated by `NeonF_Ease` |
 
 ## Globals
@@ -22,6 +27,13 @@ The optional curved Material-style UI kit (chapter 12 introduces it). Include it
 | Global | Meaning |
 |---|---|
 | `NeonF_Theme` | the active `NeonFTheme` palette and corner-radius tokens; initialised to the dark theme on first use |
+| `NeonF_RightClicked` | the right button went down this frame, or a finger rested. `NeonF_HostFrame` sets it; a host of its own sets it after `Neon_ChromeBeginFrame`. The first widget that wants it clears it |
+| `NeonF_Touch` | the program says that the pointer is a finger. On Windows `NeonF_HostEvent` finds out itself; on Linux the toolkit does not tell |
+| `NeonF_TouchState` | what the finger is doing (`#NEONF_TOUCH_`) |
+| `NeonF_CursorShape` | the pointer's shape, a `#PB_Cursor_` constant, as of the last `NeonF_OverlayEnd` |
+| `NeonF_CursorAuto` | `#True` at the start: `NeonF_OverlayEnd` gives that shape to the window's OpenGL gadget |
+| `NeonF_RowX`, `NeonF_RowY`, `NeonF_RowW`, `NeonF_RowH` | where the row is that `NeonF_ListNext` or `NeonF_TableNext` gave last, for a program that draws it itself |
+| `NeonF_WordCut`, `NeonF_WordCopy`, `NeonF_WordPaste`, `NeonF_WordSelectAll`, `NeonF_WordOther` | the words the kit writes itself, in the menu of a text input and for the rest of a pie chart; a program may set them in its own language |
 | `NeonF_KeyShift` | Shift is held for this frame's key or click. The keyboard is asked as well, so a host needs it only for a pad or a replay; set it after `Neon_ChromeBeginFrame`, as `Neon_KeyCtrl`. `NeonF_OverlayEnd` clears it |
 | `NeonF_LogOn` | `#True` while curved primitives are being recorded into `NeonF_Log()` |
 | `NeonF_Log()` | list of `NeonFLogEntry` records captured between `NeonF_LogStart` and `NeonF_LogStop` |
@@ -226,7 +238,7 @@ Draws an anti-aliased circular progress ring centred at `CX`, `CY`. Pass `Value`
 
 ### NeonF_TextField
 
-Draws a curved single-line text input in `#NEONF_FIELD_OUTLINED` (with focus ring and floating top label) or `#NEONF_FIELD_FILLED` (top-rounded fill and active bottom bar). It scrolls sideways to its caret, which a click places. Shift with the arrows, `Home` or `End`, Shift with a click, and dragging select a part of the text, `Ctrl+A` all of it; typing, `Backspace`, `Delete` and `Ctrl+V` replace what is selected. `Ctrl+X` cuts the selection, `Ctrl+C` copies it (the whole text when nothing is selected). `Ctrl+Z` takes back, `Ctrl+Y` or `Ctrl+Shift+Z` brings again: a run of typing is one step, up to 100 steps are kept for each input, and a text the program sets ends them. `Escape` leaves the field. `*CaretPos` is optional: with it the program reads and sets the caret. `ObscureText = #True` masks the displayed characters with bullets while the real text in `*Text\s` is edited, copies and cuts nothing, and keeps no undo history. `ID` has to be a number no other text input of the program uses. Returns `#True` when `Return` is pressed.
+Draws a curved single-line text input in `#NEONF_FIELD_OUTLINED` (with focus ring and floating top label) or `#NEONF_FIELD_FILLED` (top-rounded fill and active bottom bar). It scrolls sideways to its caret, which a click places. Shift with the arrows, `Home` or `End`, Shift with a click, and dragging select a part of the text, `Ctrl+A` all of it; typing, `Backspace`, `Delete` and `Ctrl+V` replace what is selected. `Ctrl+X` cuts the selection, `Ctrl+C` copies it (the whole text when nothing is selected). `Ctrl+Z` takes back, `Ctrl+Y` or `Ctrl+Shift+Z` brings again: a run of typing is one step, up to 100 steps are kept for each input, and a text the program sets ends them. A double click selects a word and a triple one the text, Ctrl with the arrows, `Backspace` or `Delete` goes by words, and the right button opens a menu to cut, copy, paste and select all. `Escape` leaves the field. `*CaretPos` is optional: with it the program reads and sets the caret. `ObscureText = #True` masks the displayed characters with bullets while the real text in `*Text\s` is edited, copies and cuts nothing, and keeps no undo history. `ID` has to be a number no other text input of the program uses. Returns `#True` when `Return` is pressed.
 
 ### NeonF_TabBar
 
@@ -258,7 +270,7 @@ Closes the list clip, records the row count for next frame's scroll range and dr
 
 ### NeonF_DialogBegin
 
-Draws a dimmed scrim blocking pointer events to underlying widgets and a centred Material 3 modal dialog card (`RadiusExtraLarge`, elevation 5) with `Title` and optional `Subtitle`. Sets `NeonF_DialogX`, `NeonF_DialogY`, `NeonF_DialogW` and `NeonF_DialogH` so the caller can position body text and action buttons inside before calling `NeonF_DialogEnd`.
+Draws a dimmed scrim blocking pointer events to underlying widgets and a centred Material 3 modal dialog card (`RadiusExtraLarge`, elevation 5) with `Title` and optional `Subtitle`. Sets `NeonF_DialogX`, `NeonF_DialogY`, `NeonF_DialogW` and `NeonF_DialogH` so the caller can position body text and action buttons inside before calling `NeonF_DialogEnd`. Without `W` and `H` it is 420 by 240 logical units (`Neon_S`).
 
 ### NeonF_DialogEnd
 
@@ -456,7 +468,7 @@ Computes the next cell's canvas rectangle `(*OutX\f, *OutY\f, *OutW\f, *OutH\f)`
 
 ### NeonF_ScrollViewBegin
 
-Opens a general scrollable viewport at `(X, Y, W, H)` over arbitrary child content of height `ContentH`, applying clipping, mouse-wheel scrolling on `*ScrollY\f` and an optional vertical pill scrollbar (`ShowBar`). When `DrawSurface` is `#True` (the default), draws a filled rounded container surface and border; pass `DrawSurface = #False` for a transparent clipping scroll viewport (defaulting to sharp corners unless a positive `Radius` is given). Position child widgets relative to `Y - NeonF_ScrollOffsetY()` and close with `NeonF_ScrollViewEnd`.
+Opens a general scrollable viewport at `(X, Y, W, H)` over arbitrary child content of height `ContentH`, applying clipping, mouse-wheel scrolling on `*ScrollY\f` and an optional vertical pill scrollbar (`ShowBar`). When `DrawSurface` is `#True` (the default), draws a filled rounded container surface and border; pass `DrawSurface = #False` for a transparent clipping scroll viewport (defaulting to sharp corners unless a positive `Radius` is given). Position child widgets relative to `Y - NeonF_ScrollOffsetY()` and close with `NeonF_ScrollViewEnd`. Of views inside one another the innermost under the pointer takes the wheel. What the view hides cannot be pressed.
 
 ### NeonF_ScrollOffsetY
 
@@ -528,7 +540,7 @@ Draws a rounded Material 3 focus ring around the currently keyboard- or pad-focu
 
 ### NeonF_KeyboardNav
 
-Call once a frame after `Neon_ChromeBeginFrame`, and after setting `Neon_KeyCtrl`. `Tab` and `Shift+Tab` move the focus from control to control, wrapping round; Return or Space presses the control that has it, the arrows work sliders, the pickers, split bars and tree branches, and `NeonF_FocusHalo` shows where it is. A text input reached by `Tab` takes the keyboard, and Return and Space are its own while it has it. The focus stays until the mouse is moved or pressed. A frame the host drives itself with `Neon_ChromeBeginNav` is left alone.
+Call once a frame after `Neon_ChromeBeginFrame`, and after setting `Neon_KeyCtrl`. `Tab` and `Shift+Tab` move the focus from control to control, wrapping round; Return or Space presses the control that has it, the arrows work sliders, the pickers, charts, split bars and tree branches, a control that is scrolled out of sight is brought into view, and `NeonF_FocusHalo` shows where it is. A text input reached by `Tab` takes the keyboard, and Return and Space are its own while it has it. The focus stays until the mouse is moved or pressed. A frame the host drives itself with `Neon_ChromeBeginNav` is left alone.
 
 ### NeonF_HostFit
 
@@ -588,3 +600,141 @@ Ends the mirrored region started by `NeonF_MirrorBegin`, clears its scissor and 
 ### NeonF_TextMirrored
 
 Draws `Text` at `(X, Y)` in canvas units using `*Font` with each glyph's position and texture coordinates flipped horizontally (`FlipX`) and/or vertically (`FlipY`), allowing mirrored HUD labels over an un-mirrored background.
+
+## Events and frames
+
+### NeonF_HostEvent
+
+Give it every event `WindowEvent()` or `WaitWindowEvent()` returns. It collects what is meant for the window's OpenGL gadget - both mouse buttons, the wheel, keys and characters, fingers, dropped files, and the Escape key `OpenGLWindow` takes as a shortcut - and returns `#True` for such an event. The program goes on handling the window's own events (closing, sizing).
+
+### NeonF_HostFrame
+
+Begins a frame with what `NeonF_HostEvent` collected; it stands in place of `Neon_ChromeBeginFrame`. Each frame gets one key with its character and its Ctrl and Shift, the others wait for the next, so none is lost when several come at once; a click shorter than a frame is kept as well. With `KeyNav = #True` (the default) it calls `NeonF_KeyboardNav`. A finger that moves over something that scrolls takes it along and lets it glide on, one lifted where it came down presses there, one that rests half a second is a right click; sliders, bars, dials and handles get it at once.
+
+### NeonF_HostDrop
+
+Lets files and text be dragged onto the window from the system. They come to `NeonF_DropTarget` as the types `files` and `text`.
+
+### NeonF_BeginNav
+
+`Neon_ChromeBeginNav` for a program that uses this kit: `#NEON_NAV_NEXT` and `#NEON_NAV_PREV` also go to the controls a scroll view, a list, a table, a tree or a reorder list hides, and scroll them into view. A pad's host calls it in place of `Neon_ChromeBeginNav`; `NeonF_KeyboardNav` uses it for `Tab`.
+
+### NeonF_RightClick
+
+Returns `#True` once when the right button is pressed in the rectangle. Call it after the widgets that lie in it: a text input takes the click for its own menu. Open a menu with `NeonF_PopupOpen(ID, Neon_MX, Neon_MY)`.
+
+### NeonF_CursorSet
+
+Sets the pointer's shape (`#PB_Cursor_`) for this frame, for something the program draws itself; call it while the pointer is there. The kit's widgets set theirs: a hand, a bar over text, arrows on a divider.
+
+## Dragging
+
+### NeonF_DragSource
+
+Makes the rectangle something that can be dragged. `Type` says what it is, `Content` is what the target gets, `Label` is shown at the pointer. The drag begins when the pointer has moved a little with the button down. With the keyboard's or a pad's focus a press picks it up, a press on a target puts it there, and Escape gives up. Returns `#True` while it is on its way. The program draws the thing itself.
+
+### NeonF_DropTarget
+
+A place that takes what is dragged there. `Types` are the types it wants, with `|` between them; it is outlined while something fitting is on its way. Returns `#True` on the frame it arrives, with it in `*Content\s` and its type in `*Type\s`. Of the type `files` it is one path a line (`#LF$`).
+
+### NeonF_DragActive
+
+Returns `#True` while something of `Type` is being dragged; `""` is anything.
+
+## Long lists
+
+### NeonF_ListRows
+
+After `NeonF_ListBegin`: the list has `Count` rows, and the program will ask which ones to draw. The time it takes no longer depends on how long the list is, and the list knows its length on its first frame.
+
+### NeonF_ListNext
+
+Gives the next visible row in `*Row\i` and returns `#True`, or `#False` when there are no more:
+
+```pb
+Define row.i, top.i
+NeonF_ListBegin(1, 20, 20, 300, 400, 34, @top)
+NeonF_ListRows(1000000)
+While NeonF_ListNext(@row)
+  NeonF_ListItem("Row " + Str(row))
+Wend
+NeonF_ListEnd()
+```
+
+A program that wants a row of its own kind draws it at `NeonF_RowX`, `NeonF_RowY`, `NeonF_RowW`, `NeonF_RowH` and does not call `NeonF_ListItem`.
+
+### NeonF_TableRows
+
+`NeonF_ListRows` for a table, after `NeonF_TableBegin`.
+
+### NeonF_TableNext
+
+`NeonF_ListNext` for a table; draw the row with `NeonF_TableRow`.
+
+## Sizes from content
+
+### NeonF_Measure
+
+How much room a widget of `Kind` (`#NEONF_SIZE_`) wants for `Text`, in `*W\f` and `*H\f`. `Icon` other than 0 adds room for a button's icon. For the text kinds `MaxW` above 0 breaks the text into lines of that width.
+
+### NeonF_AutoBegin
+
+A row, or a column when `Vertical`, that works out by itself how many items it has and how much room they take: it remembers that from the frame before, so the first frame with new content is not placed right yet (`Neon_AnimationActive` asks for the next). Place the items with `NeonF_LayoutNext`, share out what is left with `NeonF_LayoutExpanded(Weight, 0, ...)`, and close with `NeonF_LayoutEnd`. `W` or `H` of 0 makes it as large as its content. `Align` is one of `#NEONF_ALIGN_`, `Cross` one of `#NEONF_CROSS_`.
+
+### NeonF_AutoWidth
+
+The width the content of that auto container had the last time, without its padding: to draw a card round it first. `Vertical` and `Gap` as given to `NeonF_AutoBegin`.
+
+### NeonF_AutoHeight
+
+The same for the height.
+
+## From one page to another
+
+### NeonF_PageNext
+
+Draws the page `Page` in the rectangle and, when `Page` has changed, the way from the old page to it. It is a loop, because on the way both pages are drawn:
+
+```pb
+Define shown.i, moveX.f, screen.i
+While NeonF_PageNext(1, screen, 0, 60, 800, 500, @shown, @moveX)
+  Select shown
+    Case 0 : NeonF_Card(20 + moveX, 80, 300, 200, "Home")
+    Case 1 : NeonF_Card(20 + moveX, 80, 300, 200, "Settings")
+  EndSelect
+Wend
+```
+
+`Style` is `#NEONF_PAGE_SLIDE` or `#NEONF_PAGE_FADE`. While it moves neither page takes input. The loop has to run to its end.
+
+## Text of several styles
+
+### NeonF_RichText
+
+Draws `Source` broken into lines of the width `W`. Its tags are `<b>` bold, `<i>` italic, `<m>` monospaced, `<s>` small, `<t>` title, `<h>` headline, `<c=RRGGBB>` a colour and `<a=name>` a link, each ended by `</b>` to `</a>`; `<lt>` is the character `<` itself, and a tag it does not know is shown as it stands. The styles do not add up: the innermost one counts. With `Selectable` the text can be selected by dragging, a double click (a word) or a triple one (all), and copied with `Ctrl+C` or the right button's menu. `ID` has to differ from every text input's. Returns the name of the link clicked this frame, else `""`.
+
+### NeonF_RichHeight
+
+The height `NeonF_RichText` needs for `Source` at the width `W`.
+
+## Charts
+
+### NeonF_ChartBegin
+
+Begins a chart with one axis for its values. `Labels` are the names along it, with `|` between them; as many are written as fit. With `MinV = MaxV` it finds the range itself, to round numbers, and from 0 when it has bars or areas. `Unit` is written after every value.
+
+### NeonF_ChartSeries
+
+Adds a series of `Count` floats (`.f`) at `*Values`, for example `@Sales(0)`; they are read when the chart ends. `Kind` is one of `#NEONF_CHART_`. A value of `NaN()` is a gap. `Slot` (0 to 7) fixes its colour, so that it keeps it when other series come and go; -1 takes the next. At most eight series.
+
+### NeonF_ChartEnd
+
+Draws the chart: a legend for two or more series, the axis, bars, areas and lines, and beside the pointer the values of that place. With the keyboard's or a pad's focus Left and Right go from place to place. Returns the place, 0 being the first, or -1.
+
+### NeonF_PieChart
+
+Draws `Count` floats at `*Values` as parts of a whole, with their names and shares beside it; with `Donut` the sum stands in the middle. More than eight are drawn as the first seven and the rest together (`NeonF_WordOther`). Returns the part under the pointer, or -1.
+
+### NeonF_ChartColor
+
+The colour of `Slot` 0 to 7 for the active theme. The order is chosen so that neighbours stay apart for readers who are colour-blind.

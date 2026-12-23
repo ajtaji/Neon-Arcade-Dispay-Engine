@@ -18,6 +18,12 @@
 ;                              icons via LayoutWrap, and side-by-side standard
 ;                              GlUIChrome + curved GlUIFlutter coexistence
 ;
+;   Screen 5 (Pro & Glass)     Frosted glass, tree, split and scroll views, combo box,
+;                              reorder list, swipe rows
+;   Screen 6 (Charts)          Area and line, bars, donut, a list of a million rows
+;   Screen 7 (Text & Drag)     Text of several styles, dragging, dropping files, right
+;                              click, a row that sizes itself
+;
 ; Build (Windows, from this folder):
 ;   pbcompiler FlutterGallery.pb /EXE FlutterGallery.exe /THREAD /DPIAWARE
 ; ============================================================================
@@ -59,7 +65,7 @@ Global SpinCount.f = 42.0
 Global SegMode.i = 1
 Global ChipA.b = #True, ChipB.b = #False, ChipC.b = #True, ChipCAlive.b = #True
 Global IconToggled.b = #True
-Global StatusMsg.s = "Explore all 6 screens from the left NavigationRail or open the Drawer (top-left)."
+Global StatusMsg.s = "Explore all 8 screens from the left NavigationRail or open the Drawer (top-left)."
 
 ; Screen 1 states
 Global SearchQ.String, SearchCaret.i = 0
@@ -101,6 +107,25 @@ Global AppBarFlat.i = 0
 Global HudMirror.i = 0
 Global SwTileWifi.i = 1
 Global SpringPop.b = #False
+
+; Screen 6 states (Charts)
+Global Dim ChVisits.f(11), Dim ChSales.f(11), Dim ChLast.f(5), Dim ChThis.f(5), Dim ChShare.f(4)
+Global LongTop.i = 0, LongSel.i = -1, FillI.i
+For FillI = 0 To 11
+  ChVisits(FillI) = Val(StringField("4200|5100|4800|6400|7900|7300|8800|9600|9100|11200|12800|12100", FillI + 1, "|"))
+  ChSales(FillI) = Val(StringField("2100|2300|2900|2700|3600|4100|3900|5200|5600|5400|6900|7700", FillI + 1, "|"))
+Next
+For FillI = 0 To 5
+  ChLast(FillI) = Val(StringField("32|41|38|52|47|60", FillI + 1, "|")) : ChThis(FillI) = Val(StringField("38|45|51|49|63|71", FillI + 1, "|"))
+Next
+For FillI = 0 To 4 : ChShare(FillI) = ValF(StringField("8|8|4|2.5|1.5", FillI + 1, "|")) : Next
+
+; Screen 7 states (Text & Drag)
+Global RichDemo.s = "<h>Text of several styles</h>" + #LF$ +
+                    "Words can be <b>bold</b>, <i>slanted</i>, <m>monospaced</m>, <s>small</s> or <c=E76624>coloured</c>, and a <a=manual>link</a> tells the program its name." + #LF$ + #LF$ +
+                    "Drag over it to select, double click for a word, <b>Ctrl+C</b> copies, and the right button has a menu."
+Global BinA.s = "Nothing yet", BinB.s = "Nothing yet", FilesGot.s = "Drop files from your desktop here"
+Global AutoCount.i = 3
 
 Procedure CreateProceduralAvatarTex()
   Protected *buf = AllocateMemory(64 * 64 * 4)
@@ -381,10 +406,7 @@ Procedure DrawCurvesScreen(ox.f, oy.f)
 
   ; Right column: Side-by-side coexistence with standard GlUIChrome
   NeonF_Card(ox + U(576), oy, U(574), U(586), "Coexistence: Standard GlUIChrome + Curved GlUIFlutter", #NEONF_CARD_OUTLINED, 0.0, U(SliderRad))
-  Protected *uiFont = *Neon_FontUI
-  *Neon_FontUI = *Neon_FontSmall                    ; the standard panel's title bar is made for a small font
   Neon_Panel(ox + U(598), oy + U(62), U(256), U(496), "Standard GlUIChrome", Neon_C_AccR, Neon_C_AccG, Neon_C_AccB)
-  *Neon_FontUI = *uiFont
   If Neon_Button(ox + U(616), oy + U(112), U(220), U(36), "Standard Button", #False) : StatusMsg = "Standard Neon_Button" : EndIf
   If Neon_Button(ox + U(616), oy + U(160), U(220), U(36), "Standard Lit", #True) : StatusMsg = "Standard lit button" : EndIf
   Neon_Text(*Neon_FontSmall, ox + U(616), oy + U(220), "Unchanged crisp square", Neon_C_DimR, Neon_C_DimG, Neon_C_DimB)
@@ -514,6 +536,78 @@ Procedure DrawProScreen(ox.f, oy.f)
   EndIf
 EndProcedure
 
+Procedure DrawChartsScreen(ox.f, oy.f)
+  Protected row.i
+  NeonF_Card(ox, oy, U(566), U(284), "", #NEONF_CARD_ELEVATED, 2.0, U(SliderRad))
+  NeonF_ChartBegin(801, ox + U(18), oy + U(14), U(530), U(254), "Visitors and orders (sample numbers)", "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec")
+  NeonF_ChartSeries("Visitors", #NEONF_CHART_AREA, @ChVisits(0), 12) : NeonF_ChartSeries("Orders", #NEONF_CHART_LINE, @ChSales(0), 12)
+  NeonF_ChartEnd()
+
+  NeonF_Card(ox + U(584), oy, U(566), U(284), "", #NEONF_CARD_ELEVATED, 2.0, U(SliderRad))
+  NeonF_ChartBegin(802, ox + U(602), oy + U(14), U(530), U(254), "Loaves sold (sample numbers)", "Mon|Tue|Wed|Thu|Fri|Sat")
+  NeonF_ChartSeries("Last week", #NEONF_CHART_BAR, @ChLast(0), 6) : NeonF_ChartSeries("This week", #NEONF_CHART_BAR, @ChThis(0), 6)
+  NeonF_ChartEnd()
+
+  NeonF_Card(ox, oy + U(300), U(566), U(286), "", #NEONF_CARD_ELEVATED, 2.0, U(SliderRad))
+  NeonF_PieChart(803, ox + U(18), oy + U(314), U(530), U(256), "A day in hours (sample numbers)", @ChShare(0), 5, "Sleep|Work|Family|Chores|Reading", #True, " h")
+
+  NeonF_Card(ox + U(584), oy + U(300), U(566), U(286), "A list of a million rows", #NEONF_CARD_ELEVATED, 2.0, U(SliderRad))
+  NeonF_ListBegin(804, ox + U(602), oy + U(352), U(530), U(220), U(34), @LongTop)
+  NeonF_ListRows(1000000)
+  While NeonF_ListNext(@row)
+    If NeonF_ListItem("Row " + Str(row + 1), "", Bool(LongSel = row)) : LongSel = row : StatusMsg = "Row " + Str(row + 1) + " of 1,000,000" : EndIf
+  Wend
+  NeonF_ListEnd()
+EndProcedure
+
+Procedure DrawTextScreen(ox.f, oy.f)
+  Protected *T.NeonFTheme = @NeonF_Theme, i.i, w.f, h.f, x.f, y.f, got.String, name.s
+  NeonF_Card(ox, oy, U(566), U(284), "", #NEONF_CARD_ELEVATED, 2.0, U(SliderRad))
+  If NeonF_RichText(811, ox + U(20), oy + U(18), U(526), RichDemo) = "manual" : StatusMsg = "The link 'manual' was clicked" : EndIf
+
+  ; Dragging: from the chips into the bins, by mouse, finger or keyboard
+  NeonF_Card(ox + U(584), oy, U(566), U(284), "Drag a card into a box", #NEONF_CARD_ELEVATED, 2.0, U(SliderRad))
+  For i = 0 To 3
+    name = StringField("Apples|Pears|Plums|Figs", i + 1, "|")
+    x = ox + U(602) + i * U(132)
+    w = 1.0 : If NeonF_DragSource(820 + i, x, oy + U(58), U(120), U(44), "fruit", name, name) : w = 0.45 : EndIf
+    NeonF_RoundRect(x, oy + U(58), U(120), U(44), U(12), *T\SecondaryContR, *T\SecondaryContG, *T\SecondaryContB, w)
+    Neon_TextCentre(*Neon_FontUI, x, U(120), oy + U(80) - *Neon_FontUI\LineHeight * 0.5, name, *T\OnSecondaryContR, *T\OnSecondaryContG, *T\OnSecondaryContB)
+  Next
+  NeonF_RoundRect(ox + U(602), oy + U(120), U(255), U(70), U(12), *T\SurfaceHighR, *T\SurfaceHighG, *T\SurfaceHighB)
+  NeonF_RoundRect(ox + U(877), oy + U(120), U(255), U(70), U(12), *T\SurfaceHighR, *T\SurfaceHighG, *T\SurfaceHighB)
+  If NeonF_DropTarget(ox + U(602), oy + U(120), U(255), U(70), "fruit", @got, 0, U(12)) : BinA = got\s : EndIf
+  If NeonF_DropTarget(ox + U(877), oy + U(120), U(255), U(70), "fruit", @got, 0, U(12)) : BinB = got\s : EndIf
+  Neon_TextCentre(*Neon_FontUI, ox + U(602), U(255), oy + U(155) - *Neon_FontUI\LineHeight * 0.5, "Box one: " + BinA, *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
+  Neon_TextCentre(*Neon_FontUI, ox + U(877), U(255), oy + U(155) - *Neon_FontUI\LineHeight * 0.5, "Box two: " + BinB, *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
+  NeonF_RoundBorder(ox + U(602), oy + U(206), U(530), U(60), U(12), U(1.4), *T\OutlineR, *T\OutlineG, *T\OutlineB, 0.7)
+  If NeonF_DropTarget(ox + U(602), oy + U(206), U(530), U(60), "files|text", @got, 0, U(12))
+    FilesGot = Str(CountString(got\s, #LF$) + 1) + " dropped, the first: " + GetFilePart(StringField(got\s, 1, #LF$))
+  EndIf
+  Neon_TextCentre(*Neon_FontUI, ox + U(602), U(530), oy + U(236) - *Neon_FontUI\LineHeight * 0.5, Neon_FitText(*Neon_FontUI, FilesGot, U(510)), *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
+
+  ; A row that knows its own size
+  NeonF_Card(ox, oy + U(300), U(566), U(286), "A row that sizes itself", #NEONF_CARD_ELEVATED, 2.0, U(SliderRad))
+  If NeonF_Button(ox + U(20), oy + U(358), U(130), U(40), "One more", #NEONF_BTN_TONAL, Bool(AutoCount < 5)) : AutoCount + 1 : EndIf
+  If NeonF_Button(ox + U(162), oy + U(358), U(130), U(40), "One less", #NEONF_BTN_TONAL, Bool(AutoCount > 1)) : AutoCount - 1 : EndIf
+  NeonF_RoundRect(ox + U(20), oy + U(420), U(526), U(76), U(12), *T\SurfaceHighR, *T\SurfaceHighG, *T\SurfaceHighB)
+  NeonF_AutoBegin(830, ox + U(20), oy + U(420), U(526), U(76), #False, #NEONF_ALIGN_CENTER, U(10), 0, #NEONF_CROSS_CENTER)
+  For i = 1 To AutoCount
+    name = StringField("Go|Save as|OK|Try again|No", i, "|")
+    NeonF_Measure(#NEONF_SIZE_BUTTON, name, @w, @h)
+    NeonF_LayoutNext(w, h, @x, @y)
+    If NeonF_Button(x, y, w, h, name, #NEONF_BTN_OUTLINED) : StatusMsg = "Pressed: " + name : EndIf
+  Next
+  NeonF_LayoutEnd()
+  Neon_Text(*Neon_FontSmall, ox + U(20), oy + U(512), "Every button is as wide as its word, and the row stays in the middle.", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
+
+  ; Right click
+  NeonF_Card(ox + U(584), oy + U(300), U(566), U(286), "Right click", #NEONF_CARD_ELEVATED, 2.0, U(SliderRad))
+  NeonF_RoundRect(ox + U(602), oy + U(352), U(530), U(216), U(12), *T\SurfaceHighR, *T\SurfaceHighG, *T\SurfaceHighB)
+  Neon_TextCentre(*Neon_FontUI, ox + U(602), U(530), oy + U(450), "Press the right button anywhere in here", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
+  If NeonF_RightClick(ox + U(602), oy + U(352), U(530), U(216)) : NeonF_PopupOpen(901, Neon_MX, Neon_MY, U(230)) : EndIf
+EndProcedure
+
 ; --- Window setup ---
 GL_HostPrepare()
 Gadget = OpenGLWindow("Neon Arcade - Complete Flutter-Style UI Gallery", #FG_W, #FG_H,
@@ -532,25 +626,16 @@ NeonF_Init()
 CreateProceduralAvatarTex()
 
 Global LastUs.q = GL_Micros()
-Global Ev.i, Wheel.i, KeyCode.i, KeyChar.i, MouseDown.b = #False
+Global Ev.i
+NeonF_HostDrop()                                     ; files from the desktop may be dropped on the window
 
 Repeat
-  Wheel = 0 : KeyCode = 0 : KeyChar = 0
   Repeat
     Ev = WindowEvent()
+    NeonF_HostEvent(Ev)                              ; mouse, right button, wheel, keys, fingers, dropped files
     Select Ev
       Case #PB_Event_CloseWindow : Quit = #True
       Case #PB_Event_SizeWindow, #PB_Event_MoveWindow : NeonF_HostFit(Gadget, #FG_W, #FG_H)
-      Case #PB_Event_Gadget
-        If EventGadget() = Gadget
-          Select EventType()
-            Case #PB_EventType_LeftButtonDown : MouseDown = #True
-            Case #PB_EventType_LeftButtonUp   : MouseDown = #False
-            Case #PB_EventType_MouseWheel     : Wheel + GetGadgetAttribute(Gadget, #PB_OpenGL_WheelDelta)
-            Case #PB_EventType_KeyDown        : KeyCode = GetGadgetAttribute(Gadget, #PB_OpenGL_Key)
-            Case #PB_EventType_Input          : KeyChar = GetGadgetAttribute(Gadget, #PB_OpenGL_Input)
-          EndSelect
-        EndIf
     EndSelect
   Until Ev = 0
 
@@ -568,9 +653,7 @@ Repeat
   glClearColor_(NeonF_Theme\SurfaceR, NeonF_Theme\SurfaceG, NeonF_Theme\SurfaceB, 1.0)
   glClear_(#GL_COLOR_BUFFER_BIT)
 
-  Neon_ChromeBeginFrame(WindowMouseX(Util_MainWindowID), WindowMouseY(Util_MainWindowID), MouseDown, Wheel, KeyCode, KeyChar, dt)
-  If GL_KeyHeld(#GL_Key_Control) : Neon_KeyCtrl = #True : EndIf
-  NeonF_KeyboardNav(dt)
+  NeonF_HostFrame(dt)
 
   ; Top Material AppBar (floating rounded OR flush flat + centered title)
   Define leadClick.i = 0, barAct.i = 0
@@ -589,19 +672,24 @@ Repeat
   If barAct = 3 : NeonF_PopupOpen(900, U(1000), U(68), U(264)) : EndIf
 
   ; Left NavigationRail
-  ActiveScreen = NeonF_NavRail(1, U(16), U(76), U(86), U(628), "Controls|Forms|Pickers|Overlays|Curves|Pro+Glass",
+  ActiveScreen = NeonF_NavRail(1, U(16), U(76), U(86), U(628), "Controls|Forms|Pickers|Overlays|Curves|Pro+Glass|Charts|Text",
                                Str(#NEONF_ICON_SETTINGS) + "|" + Str(#NEONF_ICON_FILE) + "|" +
-                               Str(#NEONF_ICON_STAR) + "|" + Str(#NEONF_ICON_HOME) + "|" + Str(#NEONF_ICON_EYE) + "|" + Str(#NEONF_ICON_PLAY),
+                               Str(#NEONF_ICON_STAR) + "|" + Str(#NEONF_ICON_HOME) + "|" + Str(#NEONF_ICON_EYE) + "|" + Str(#NEONF_ICON_PLAY) + "|" + Str(#NEONF_ICON_LIST) + "|" + Str(#NEONF_ICON_EDIT),
                                ActiveScreen, #False)
 
-  Select ActiveScreen
-    Case 0 : DrawControlsScreen(U(114), U(76))
-    Case 1 : DrawFormsScreen(U(114), U(76))
-    Case 2 : DrawPickersScreen(U(114), U(76))
-    Case 3 : DrawOverlaysScreen(U(114), U(76))
-    Case 4 : DrawCurvesScreen(U(114), U(76))
-    Case 5 : DrawProScreen(U(114), U(76))
-  EndSelect
+  Define shown.i, moveX.f
+  While NeonF_PageNext(1, ActiveScreen, U(108), U(70), U(1172), U(650), @shown, @moveX)
+    Select shown
+      Case 0 : DrawControlsScreen(U(114) + moveX, U(76))
+      Case 1 : DrawFormsScreen(U(114) + moveX, U(76))
+      Case 2 : DrawPickersScreen(U(114) + moveX, U(76))
+      Case 3 : DrawOverlaysScreen(U(114) + moveX, U(76))
+      Case 4 : DrawCurvesScreen(U(114) + moveX, U(76))
+      Case 5 : DrawProScreen(U(114) + moveX, U(76))
+      Case 6 : DrawChartsScreen(U(114) + moveX, U(76))
+      Case 7 : DrawTextScreen(U(114) + moveX, U(76))
+    EndSelect
+  Wend
 
   ; Slide-in NavigationDrawer
   If NeonF_DrawerBegin(910, @DrawerOpen, U(290), "NeonF Gallery", "Material 3 Curved Kit")
@@ -611,7 +699,9 @@ Repeat
     If NeonF_DrawerItem("Date / Time / Color", #NEONF_ICON_STAR, Bool(ActiveScreen = 2)) : ActiveScreen = 2 : DrawerOpen = 0 : EndIf
     If NeonF_DrawerItem("Nav & Overlays", #NEONF_ICON_HOME, Bool(ActiveScreen = 3)) : ActiveScreen = 3 : DrawerOpen = 0 : EndIf
     If NeonF_DrawerItem("Curves & 42 Icons", #NEONF_ICON_EYE, Bool(ActiveScreen = 4)) : ActiveScreen = 4 : DrawerOpen = 0 : EndIf
-    If NeonF_DrawerItem("Pro, Glass & Scroll", #NEONF_ICON_PLAY, Bool(ActiveScreen = 5), "NEW") : ActiveScreen = 5 : DrawerOpen = 0 : EndIf
+    If NeonF_DrawerItem("Pro, Glass & Scroll", #NEONF_ICON_PLAY, Bool(ActiveScreen = 5)) : ActiveScreen = 5 : DrawerOpen = 0 : EndIf
+    If NeonF_DrawerItem("Charts & Long List", #NEONF_ICON_LIST, Bool(ActiveScreen = 6), "NEW") : ActiveScreen = 6 : DrawerOpen = 0 : EndIf
+    If NeonF_DrawerItem("Text, Drag & Right Click", #NEONF_ICON_EDIT, Bool(ActiveScreen = 7), "NEW") : ActiveScreen = 7 : DrawerOpen = 0 : EndIf
     NeonF_DrawerSection("APPEARANCE")
     If NeonF_DrawerItem(StringField("Switch to Dark|Switch to Light", DarkMode + 1, "|"), #NEONF_ICON_REFRESH)
       DarkMode ! 1 : DrawerOpen = 0
@@ -644,6 +734,13 @@ Repeat
       DialogVisible = #False : NeonF_SnackBarShow("Dialog confirmed", "", 2.5, #NEONF_BADGE_SUCCESS)
     EndIf
     NeonF_DialogEnd()
+  EndIf
+
+  ; The right button's menu on the Text screen
+  If NeonF_PopupBegin(901)
+    If NeonF_PopupItem("Say hello", #NEONF_ICON_BELL) : NeonF_SnackBarShow("Hello!", "", 2.0) : EndIf
+    If NeonF_PopupItem("Empty the boxes", #NEONF_ICON_TRASH) : BinA = "Nothing yet" : BinB = "Nothing yet" : EndIf
+    NeonF_PopupEnd()
   EndIf
 
   ; Overflow / Context PopupMenu

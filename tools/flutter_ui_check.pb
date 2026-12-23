@@ -1,5 +1,5 @@
 ; ============================================================================
-; tools/flutter_ui_check.pb - Headless proof of GlUIFlutter.pbi (Waves 1 to 6)
+; tools/flutter_ui_check.pb - Headless proof of GlUIFlutter.pbi (Waves 1 to 7)
 ; ============================================================================
 ; Opens an invisible window (nothing shown on screen, never touches the real
 ; mouse pointer) and proves shader lifecycle, themes, FBO pixels (rounded
@@ -1342,6 +1342,335 @@ FrameAt(5, 5) : FrameDone()
 AssertTrue(Bool(*Neon_FontUI\LineHeight = line6 And Neon_AnimationActive), "While the size changes the fonts wait, and frames are asked for")
 Delay(140) : FrameAt(5, 5) : FrameDone()
 AssertTrue(Bool(*Neon_FontUI\LineHeight > line6 * 1.5), "At rest they are made for the new size (" + StrF(line6, 0) + " -> " + StrF(*Neon_FontUI\LineHeight, 0) + ")")
+
+; ============================================================================
+; 10. WAVE 7: THE BUGS OF THE LAST REVIEW, AND THE FEATURES IT FOUND MISSING
+; ============================================================================
+Neon_ChromeFonts(1.0) : NeonF_FontsInit(1.0)
+Neon_UIScale = 1.0
+Util_WinWidth = lw6 : Util_WinHeight = WindowHeight(Util_MainWindowID, #PB_Window_InnerCoordinate)
+Util_BaseWidth = 1280 : Util_BaseHeight = 720
+GL_ViewportX = 0 : GL_ViewportY = 0 : GL_ViewportW = 1280 : GL_ViewportH = 720
+nfHostWant = nfHostScale                                     ; the fonts above stay
+NeonF_ThemeDark()
+
+; --- 10a. What is scrolled out of sight, and lists whose widget is gone ---
+Define hy.f = 0.0, w7Hit.b, w7Sel.i = 0, w7T.String
+FreshStart()
+FrameAt(150, 260, #True)
+NeonF_ScrollViewBegin(700, 100, 100, 200, 100, 400, @hy) : w7Hit = NeonF_Button(110, 240, 100, 40, "hidden") : NeonF_ScrollViewEnd() : FrameDone()
+AssertTrue(Bool(Not w7Hit), "A button scrolled out of its view is not pressed")
+FreshStart()
+FrameAt(150, 120, #True) : NeonF_Dropdown(701, 100, 100, 200, 40, "a|b|c", @w7Sel) : FrameDone()
+AssertTrue(nfDrop\Open, "A dropdown opens")
+FrameAt(5, 700) : FrameDone()
+AssertTrue(Bool(Not nfDrop\Open And nfDrop\Selected = 0 And Not NeonF_OverlayBlocksMouse()), "and closes when it is no longer drawn")
+FrameAt(285, 120, #True) : NeonF_ComboBox(702, 100, 100, 200, 40, @w7T, "a|b|c") : FrameDone()
+FrameAt(5, 700) : FrameDone()
+AssertTrue(Bool(Not nfCombo\Open And Not NeonF_OverlayBlocksMouse()), "A combo box's list does too")
+NeonF_PopupOpen(703, 100, 100)
+FrameAt(5, 700) : FrameDone() : FrameAt(5, 700) : FrameDone() : FrameAt(5, 700) : FrameDone()
+AssertTrue(Bool(Not NeonF_PopupIsOpen(703) And Not NeonF_OverlayBlocksMouse()), "A menu nobody draws lets the pointer go")
+
+; --- 10b. AltGr types, Ctrl commands ---
+FreshStart()
+w7T\s = "" : FrameAt(150, 120, #True) : FieldFrame(@w7T)
+KeyFrame('Q', '@', #True) : FieldFrame(@w7T)
+KeyFrame('A', $105, #True) : FieldFrame(@w7T)
+AssertTrue(Bool(w7T\s = "@" + Chr($105)), "AltGr types its characters (" + w7T\s + ")")
+KeyFrame('A', 1, #True) : FieldFrame(@w7T) : KeyFrame(0, 'x') : FieldFrame(@w7T)
+AssertTrue(Bool(w7T\s = "x"), "and Ctrl+A is still select all")
+
+; --- 10c. Sizes a widget chooses itself follow the scale ---
+Neon_UIScale = 2.0 : FreshStart()
+Define w7I.i, w7Open.i = 1
+For w7I = 1 To 90
+  FrameAt(5, 700) : NeonF_DialogBegin(704, "T") : NeonF_DialogEnd()
+  If NeonF_BottomSheetBegin(705, @w7Open, -1.0, "S") : NeonF_BottomSheetEnd() : EndIf : FrameDone()
+Next
+AssertTrue(Bool(Near(NeonF_DialogW, 840, 2) And Near(NeonF_DialogH, 480, 2) And Near(NeonF_SheetH, 520, 1)), "Default sizes at scale 2 (" + StrF(NeonF_DialogW, 0) + ", " + StrF(NeonF_SheetH, 0) + ")")
+Neon_UIScale = 1.0
+
+; --- 10d. Round clips cut everything, and end cleanly (on the window: it has a stencil now) ---
+Define stBits7.l, *px7 = AllocateMemory(1280 * 720 * 4), lost7.i, x7.i, y7.i
+glBindFramebuffer(#GL_FRAMEBUFFER, 0)
+glDisable_(#GL_SCISSOR_TEST) : glViewport_(0, 0, 1280, 720) : glClearColor_(0, 0, 0, 1) : glClear_(#GL_COLOR_BUFFER_BIT)
+glGetIntegerv_(#GL_STENCIL_BITS, @stBits7)
+AssertTrue(Bool(stBits7 >= 8), "The window has a stencil (" + Str(stBits7) + " bits)")
+FreshStart() : FrameAt(5, 700)
+NeonF_ClipRoundBegin(100, 100, 200, 200, 60) : Neon_Box(100, 100, 200, 200, 1, 1, 1) : NeonF_ClipRoundEnd()
+NeonF_ClipRoundBegin(400, 100, 200, 200, 0)
+NeonF_ClipRoundBegin(500, 200, 200, 200, 40) : NeonF_ClipRoundEnd()
+Neon_Box(400, 100, 200, 200, 1, 1, 1) : NeonF_ClipRoundEnd() : FrameDone()
+glReadPixels_(0, 0, 1280, 720, #GL_RGBA, #GL_UNSIGNED_BYTE, *px7)
+AssertTrue(Bool(ReadPx(*px7, 1280, 720, 104, 104, 0) < 20 And ReadPx(*px7, 1280, 720, 200, 200, 0) > 240), "A plain box is cut to the round corner")
+For y7 = 102 To 297 : For x7 = 402 To 597 : If ReadPx(*px7, 1280, 720, x7, y7, 0) < 128 : lost7 + 1 : EndIf : Next : Next
+AssertTrue(Bool(lost7 = 0), "A clip inside another leaves nothing behind (" + Str(lost7) + " pixels)")
+
+; --- 10e. The standard kit's panel follows the scale ---
+glClear_(#GL_COLOR_BUFFER_BIT) : Neon_UIScale = 2.0
+FrameAt(5, 700) : Neon_Panel(100, 100, 400, 300, "TITLE", 1, 0, 0) : FrameDone() : Neon_UIScale = 1.0
+glReadPixels_(0, 0, 1280, 720, #GL_RGBA, #GL_UNSIGNED_BYTE, *px7)
+AssertTrue(Bool(ReadPx(*px7, 1280, 720, 104, 148, 0) > 200 And ReadPx(*px7, 1280, 720, 104, 160, 0) < 128), "Neon_Panel's title bar is 52 high at scale 2, its mark 6 wide")
+
+; --- 10f. The pointer's shape ---
+Procedure.i ShapeAt(MX.i, MY.i, *R.Float, *Txt.String)
+  FrameAt(MX, MY) : NeonF_Button(100, 100, 100, 40, "B") : NeonF_TextField(706, 100, 160, 200, 40, *Txt)
+  NeonF_SplitView(707, 400, 100, 400, 200, *R) : FrameDone()
+  ProcedureReturn NeonF_CursorShape
+EndProcedure
+Define ratio7.f = 0.5
+FreshStart()
+AssertTrue(Bool(ShapeAt(120, 120, @ratio7, @w7T) = #PB_Cursor_Hand And ShapeAt(150, 180, @ratio7, @w7T) = #PB_Cursor_IBeam), "The pointer is a hand on a button and a bar in a text")
+AssertTrue(Bool(ShapeAt(600, 180, @ratio7, @w7T) = #PB_Cursor_LeftRight And ShapeAt(5, 700, @ratio7, @w7T) = #PB_Cursor_Default), "arrows on a divider, itself elsewhere")
+
+; --- 10g. Right click ---
+FreshStart()
+FrameAt(150, 120) : NeonF_RightClicked = #True : w7Hit = NeonF_RightClick(100, 100, 200, 100) : AssertTrue(Bool(w7Hit And Not NeonF_RightClick(100, 100, 200, 100)), "NeonF_RightClick reports it once") : FrameDone()
+w7T\s = "one two" : FreshStart()
+FrameAt(150, 120) : NeonF_RightClicked = #True : FieldFrame(@w7T)
+AssertTrue(NeonF_PopupIsOpen(), "A right click in a text field opens its menu")
+FrameAt(150, 120) : FieldFrame(@w7T)
+; Cut, Copy, Paste (34 each), a line (9), Select all: below the pointer, 6 in
+FrameAt(180, 120 + 6 + 34 * 3 + 9 + 17, #True) : FieldFrame(@w7T) : KeyFrame(0) : FieldFrame(@w7T)
+FindMapElement(nfEdits(), "400")
+AssertTrue(Bool(nfEdits()\Anchor = 0 And nfEdits()\Caret = 7 And Not NeonF_PopupIsOpen()), "and its last line selects everything")
+
+; --- 10h. Words ---
+FreshStart() : w7T\s = "alpha beta-gamma delta"
+Define wordX.i = 114 + GetGLTextWidth(*Neon_FontUI, "alpha be")
+FrameAt(wordX, 120, #True) : FieldFrame(@w7T) : FrameAt(wordX, 120) : FieldFrame(@w7T)
+FrameAt(wordX, 120, #True) : FieldFrame(@w7T) : FrameAt(wordX, 120) : FieldFrame(@w7T)
+KeyFrame(0, 'B') : FieldFrame(@w7T)
+AssertTrue(Bool(w7T\s = "alpha B-gamma delta"), "A double click selects the word (" + w7T\s + ")")
+KeyFrame(#PB_Shortcut_End) : FieldFrame(@w7T) : KeyFrame(#PB_Shortcut_Back, 0, #True) : FieldFrame(@w7T)
+AssertTrue(Bool(w7T\s = "alpha B-gamma "), "Ctrl+Backspace takes a word (" + w7T\s + ")")
+KeyFrame(#PB_Shortcut_Left, 0, #True) : FieldFrame(@w7T) : KeyFrame(0, '!') : FieldFrame(@w7T)
+AssertTrue(Bool(w7T\s = "alpha B-!gamma "), "Ctrl+Left goes back by one (" + w7T\s + ")")
+KeyFrame(#PB_Shortcut_Home) : FieldFrame(@w7T) : KeyFrame(#PB_Shortcut_Right, 0, #True, #True) : FieldFrame(@w7T) : KeyFrame(#PB_Shortcut_Delete) : FieldFrame(@w7T)
+AssertTrue(Bool(w7T\s = "B-!gamma "), "Ctrl+Shift+Right selects one (" + w7T\s + ")")
+
+; --- 10i. Tab goes to what is hidden ---
+Procedure.i ViewFrame(*Y.Float)
+  Protected i.i, r.i = -1
+  NeonF_ScrollViewBegin(708, 100, 100, 300, 200, 600, *Y)
+  For i = 0 To 9 : If NeonF_Button(110, 110 + i * 58 - NeonF_ScrollOffsetY(), 200, 40, "No " + Str(i)) : r = i : EndIf : Next
+  NeonF_ScrollViewEnd() : FrameDone()
+  ProcedureReturn r
+EndProcedure
+Define vy7.f = 0.0, vr7.i
+FreshStart() : KeyFrame(0) : NeonF_KeyboardNav(0.016) : ViewFrame(@vy7)
+For w7I = 1 To 8 : KeyFrame(#PB_Shortcut_Tab) : NeonF_KeyboardNav(0.016) : ViewFrame(@vy7) : Next
+KeyFrame(#PB_Shortcut_Return) : NeonF_KeyboardNav(0.016) : vr7 = ViewFrame(@vy7)
+AssertTrue(Bool(vr7 = 7 And vy7 > 200), "Tab scrolls a view to the eighth button and Return presses it (" + Str(vr7) + ", " + StrF(vy7, 0) + ")")
+For w7I = 1 To 7 : KeyFrame(#PB_Shortcut_Tab, 0, #False, #True) : NeonF_KeyboardNav(0.016) : ViewFrame(@vy7) : Next
+KeyFrame(#PB_Shortcut_Return) : NeonF_KeyboardNav(0.016) : vr7 = ViewFrame(@vy7)
+AssertTrue(Bool(vr7 = 0 And vy7 < 12), "and Shift+Tab back to the first (" + Str(vr7) + ", " + StrF(vy7, 0) + ")")
+
+; --- 10j. A list of a million rows ---
+Global askedRows.i
+Procedure.i LongFrame(*Top.Integer)
+  Protected row.i, r.i = -1
+  askedRows = 0
+  NeonF_ListBegin(709, 500, 100, 300, 200, 32, *Top) : NeonF_ListRows(1000000)
+  While NeonF_ListNext(@row) : askedRows + 1 : If NeonF_ListItem("Row " + Str(row)) : r = row : EndIf : Wend
+  NeonF_ListEnd() : FrameDone()
+  ProcedureReturn r
+EndProcedure
+Define lt7.i = 500000, lr7.i
+FreshStart() : FrameAt(520, 122, #True) : lr7 = LongFrame(@lt7)
+AssertTrue(Bool(lr7 = 500000 And askedRows <= 7 And lt7 = 500000), "A million rows: " + Str(askedRows) + " asked for, the right one clicked (" + Str(lr7) + ")")
+FreshStart() : lt7 = 0 : KeyFrame(0) : NeonF_KeyboardNav(0.016) : LongFrame(@lt7)
+For w7I = 1 To 20 : KeyFrame(#PB_Shortcut_Tab) : NeonF_KeyboardNav(0.016) : LongFrame(@lt7) : Next
+KeyFrame(#PB_Shortcut_Return) : NeonF_KeyboardNav(0.016) : lr7 = LongFrame(@lt7)
+AssertTrue(Bool(lr7 = 19 And lt7 > 10), "Tab walks down the list (" + Str(lr7) + ", first " + Str(lt7) + ")")
+Define tt7.i = 0, tr7.i, tn7.i
+FreshStart() : FrameAt(5, 700)
+NeonF_TableBegin(710, 100, 100, 300, 240, "A|B", 0, 0, @tt7) : NeonF_TableRows(5000)
+While NeonF_TableNext(@tr7) : NeonF_TableRow(Str(tr7) + "|x") : tn7 + 1 : Wend
+NeonF_TableEnd() : FrameDone()
+AssertTrue(Bool(tn7 > 3 And tn7 < 8 And nfTableCount("710") = 5000), "A long table asks for its visible rows (" + Str(tn7) + ")")
+
+; --- 10k. The wheel goes to the innermost view ---
+Procedure NestFrame(*Y.Float, *Top.Integer)
+  Protected i.i
+  NeonF_ScrollViewBegin(711, 100, 100, 400, 300, 900, *Y)
+  NeonF_ListBegin(712, 120, 120 - NeonF_ScrollOffsetY(), 200, 160, 32, *Top)
+  For i = 0 To 29 : NeonF_ListItem("Row " + Str(i)) : Next
+  NeonF_ListEnd() : NeonF_ScrollViewEnd() : FrameDone()
+EndProcedure
+Define ny7.f = 0.0, nt7.i = 0
+FreshStart() : FrameAt(200, 200) : NestFrame(@ny7, @nt7) : FrameAt(200, 200, #False, -1) : NestFrame(@ny7, @nt7)
+AssertTrue(Bool(nt7 = 3 And ny7 < 0.5), "Over a list in a scroll view the wheel turns the list")
+FrameAt(450, 200) : NestFrame(@ny7, @nt7) : FrameAt(450, 200, #False, -1) : NestFrame(@ny7, @nt7)
+AssertTrue(Bool(nt7 = 3 And ny7 > 0.5), "and beside it the view")
+
+; --- 10l. A finger: tap, swipe and glide, long press ---
+Procedure TouchFrame(MX.i, MY.i, IsDown.b)
+  Protected d.i = IsDown, r.i = 0, s.i = 0
+  nfTouchStep(MX, MY, @d, @r, @s, 0.016)
+  FrameAt(MX, MY, d) : If s : Neon_MX = nfTouchX : Neon_MY = nfTouchY : EndIf
+  NeonF_RightClicked = r
+EndProcedure
+vy7 = 0.0 : FreshStart() : TouchFrame(150, 130, #False) : ViewFrame(@vy7)
+TouchFrame(150, 130, #True) : vr7 = ViewFrame(@vy7)
+AssertTrue(Bool(vr7 = -1), "A finger that comes down presses nothing yet")
+TouchFrame(150, 130, #False) : vr7 = ViewFrame(@vy7)
+AssertTrue(Bool(vr7 = 0), "lifted in place it presses the button")
+TouchFrame(150, 130, #False) : ViewFrame(@vy7) : TouchFrame(150, 250, #True) : ViewFrame(@vy7)
+Define pressed7.b = #False
+For w7I = 1 To 8 : TouchFrame(150, 250 - w7I * 12, #True) : If ViewFrame(@vy7) >= 0 : pressed7 = #True : EndIf : Next
+Define swiped7.f = vy7
+AssertTrue(Bool(swiped7 > 80 And swiped7 < 100 And Not pressed7), "A finger that moves takes the view along (" + StrF(swiped7, 1) + ")")
+For w7I = 1 To 20 : TouchFrame(150, 154, #False) : If ViewFrame(@vy7) >= 0 : pressed7 = #True : EndIf : Next
+AssertTrue(Bool(vy7 > swiped7 + 60 And Not pressed7), "and it glides on (" + StrF(vy7, 1) + ")")
+For w7I = 1 To 200 : TouchFrame(150, 154, #False) : ViewFrame(@vy7) : Next
+swiped7 = vy7 : TouchFrame(150, 154, #False) : ViewFrame(@vy7)
+AssertTrue(Bool(Near(swiped7, vy7, 0.01) And Not nfGlideOn), "until it comes to rest")
+Define held7.b = #False
+For w7I = 1 To 40 : TouchFrame(800, 600, #True) : If NeonF_RightClick(700, 500, 200, 200) : held7 = #True : EndIf : ViewFrame(@vy7) : Next
+AssertTrue(held7, "A finger that rests is a right click")
+
+; --- 10m. Sizes from content ---
+Define mw7.f, mh7.f, mw8.f, mh8.f
+NeonF_Measure(#NEONF_SIZE_TEXT, "one two three four five six", @mw7, @mh7) : NeonF_Measure(#NEONF_SIZE_TEXT, "one two three four five six", @mw8, @mh8, 0, mw7 * 0.6)
+AssertTrue(Bool(mh8 > mh7 * 1.9 And mw8 <= mw7 * 0.6 + 0.5), "NeonF_Measure breaks a text into lines")
+Procedure AutoFrame(*A.Float, *B.Float, *C.Float, *CW.Float)
+  Protected y.f, h.f
+  FrameAt(5, 700)
+  NeonF_AutoBegin(713, 0, 0, 300, 40, #False, #NEONF_ALIGN_END, 10, 0, #NEONF_CROSS_CENTER)
+  NeonF_LayoutNext(50, 20, *A, @y) : NeonF_LayoutNext(70, 40, *B, @h) : NeonF_LayoutEnd()
+  *C\f = y
+  NeonF_AutoBegin(714, 0, 100, 300, 40, #False, #NEONF_ALIGN_START, 10)
+  NeonF_LayoutNext(50, 20, @y, @h) : NeonF_LayoutExpanded(1, 0, @y, @h, *CW, @h) : NeonF_LayoutExpanded(1, 0, @y, @h, *CW, @h) : NeonF_LayoutEnd() : FrameDone()
+EndProcedure
+FreshStart() : AutoFrame(@ax, @bx, @ay, @cw) : AutoFrame(@ax, @bx, @ay, @cw)
+AssertTrue(Bool(Near(ax, 170) And Near(bx, 230) And Near(ay, 10)), "An auto row counts its own items (" + StrF(ax, 1) + ", " + StrF(bx, 1) + ", " + StrF(ay, 1) + ")")
+AssertTrue(Bool(Near(cw, 115) And Near(NeonF_AutoWidth(713, #False, 10), 130) And Near(NeonF_AutoHeight(713), 40)), "and shares out what is left (" + StrF(cw, 1) + ")")
+
+; --- 10n. From page to page ---
+Global pageLog.s, pageHit.b
+Procedure PageFrame(Page.i, Style.i)
+  Protected d.i, m.f
+  pageLog = ""
+  While NeonF_PageNext(715, Page, 100, 100, 400, 300, @d, @m, Style)
+    pageLog + Str(d) + "@" + StrF(m, 0) + " " : If NeonF_Button(120 + m, 120, 100, 40, "P" + Str(d)) : pageHit = #True : EndIf
+  Wend
+  FrameDone()
+EndProcedure
+FreshStart() : FrameAt(5, 700) : PageFrame(0, #NEONF_PAGE_SLIDE)
+AssertTrue(Bool(pageLog = "0@0 "), "A page at rest is asked for once")
+pageHit = #False
+For w7I = 1 To 6 : FrameAt(150, 140, Bool(w7I = 3)) : PageFrame(1, #NEONF_PAGE_SLIDE) : Next
+AssertTrue(Bool(CountString(pageLog, "@") = 2 And Left(pageLog, 3) = "0@-" And Not pageHit), "On the way both are drawn, and neither is pressed (" + pageLog + ")")
+For w7I = 1 To 20 : FrameAt(5, 700) : PageFrame(1, #NEONF_PAGE_SLIDE) : Next
+AssertTrue(Bool(pageLog = "1@0 " And Not NeonF_OverlayBlocksMouse()), "The new page comes to rest")
+For w7I = 1 To 12 : FrameAt(5, 700) : PageFrame(0, #NEONF_PAGE_FADE) : Next
+AssertTrue(Bool(CountString(pageLog, "@") = 1 And nfScissorDepth = 0), "A fade draws one page at a time")
+
+; --- 10o. Text of several styles ---
+Procedure.s RichFrame(Txt.s)
+  Protected r.s = NeonF_RichText(716, 100, 100, 260, Txt)
+  FrameDone()
+  ProcedureReturn r
+EndProcedure
+Define rich7.s = "Plain <b>bold</b> and <c=FF0000>red</c>, <a=help>the link</a>." + #LF$ + "Second <x> line <lt>b> that is long enough to be broken into more than one."
+FreshStart() : FrameAt(5, 700) : RichFrame(rich7)
+Define *rs7.nfRichState = nfRichFor(716, rich7, 260)
+AssertTrue(Bool(*rs7\Plain = "Plain bold and red, the link." + #LF$ + "Second <x> line <b> that is long enough to be broken into more than one."), "Tags are taken out, an unknown one stays (" + *rs7\Plain + ")")
+Define wide7.b = #False, linkX.f, linkY.f
+ForEach *rs7\Pieces()
+  If *rs7\Pieces()\X + GetGLTextWidth(nfRichFont(*rs7\Pieces()\Style), RTrim(*rs7\Pieces()\Text)) > 260.5 : wide7 = #True : EndIf
+  If *rs7\Pieces()\Link = "help" And linkX = 0.0 : linkX = 100 + *rs7\Pieces()\X + 6 : linkY = 100 + *rs7\LineY(*rs7\Pieces()\Line) + 8 : EndIf
+Next
+AssertTrue(Bool(Not wide7 And *rs7\LineCount >= 3 And Near(NeonF_RichHeight(716, 260, rich7), *rs7\Height)), "Its lines fit (" + Str(*rs7\LineCount) + " lines)")
+FrameAt(linkX, linkY, #True) : Define linkName.s = RichFrame(rich7)
+AssertTrue(Bool(linkName = "help"), "A link gives its name")
+FrameAt(5, 700) : RichFrame(rich7)
+FrameAt(103, 105, #True) : RichFrame(rich7) : FrameAt(103, 105) : RichFrame(rich7) : FrameAt(103, 105, #True) : RichFrame(rich7) : FrameAt(103, 105) : RichFrame(rich7)
+KeyFrame('C', 0, #True) : RichFrame(rich7)
+AssertTrue(Bool(GetClipboardText() = "Plain"), "A double click and Ctrl+C copy a word (" + GetClipboardText() + ")")
+FrameAt(101, 108, #True) : RichFrame(rich7) : FrameAt(355, 100 + *rs7\Height - 6, #True) : RichFrame(rich7) : FrameAt(355, 100 + *rs7\Height - 6) : RichFrame(rich7)
+KeyFrame('C', 0, #True) : RichFrame(rich7)
+AssertTrue(Bool(GetClipboardText() = *rs7\Plain), "A drag selects over lines and styles")
+
+; --- 10p. Charts ---
+AssertTrue(Bool(nfChartNumber(12500, 500) = "12,500" And nfChartNumber(250000, 50000) = "250K" And nfChartNumber(0.25, 0.05) = "0.25" And nfChartNumber(-1500000, 500000) = "-1.5M"), "Numbers of an axis are short and even")
+AssertTrue(Bool(Near(nfNiceStep(97, 5), 20) And Near(nfNiceStep(0.9, 4), 0.25, 0.001) And Near(nfNiceStep(1.2, 4), 0.5, 0.001)), "Steps of an axis are round")
+Dim cv7.f(3) : cv7(0) = 10 : cv7(1) = 20 : cv7(2) = 40 : cv7(3) = NaN()
+Dim cl7.f(3) : cl7(0) = 5 : cl7(1) = 35 : cl7(2) = 15 : cl7(3) = 25
+Procedure.i ChartFrame(*A, *B)
+  NeonF_ChartBegin(717, 100, 100, 400, 300, "Title", "a|b|c|d")
+  NeonF_ChartSeries("One", #NEONF_CHART_BAR, *A, 4) : NeonF_ChartSeries("Two", #NEONF_CHART_AREA, *B, 4)
+  Protected r.i = NeonF_ChartEnd()
+  FrameDone()
+  ProcedureReturn r
+EndProcedure
+Define ch7.i, cr7.f, cg7.f, cb7.f, blue7.i, orange7.i
+FreshStart() : glBindFramebuffer(#GL_FRAMEBUFFER, 0)
+For w7I = 1 To 90 : FrameAt(5, 700) : ch7 = ChartFrame(@cv7(0), @cl7(0)) : Next
+glDisable_(#GL_SCISSOR_TEST) : glClearColor_(0, 0, 0, 1) : glClear_(#GL_COLOR_BUFFER_BIT)
+FrameAt(5, 700) : ChartFrame(@cv7(0), @cl7(0)) : glReadPixels_(0, 0, 1280, 720, #GL_RGBA, #GL_UNSIGNED_BYTE, *px7)
+AssertTrue(Bool(ch7 = -1), "A chart nobody points at says -1")
+For y7 = 150 To 380 : For x7 = 130 To 500
+  If Abs(ReadPx(*px7, 1280, 720, x7, y7, 0) - $33) < 6 And Abs(ReadPx(*px7, 1280, 720, x7, y7, 2) - $ED) < 6 : blue7 + 1 : EndIf
+  If Abs(ReadPx(*px7, 1280, 720, x7, y7, 0) - $E7) < 6 And Abs(ReadPx(*px7, 1280, 720, x7, y7, 2) - $24) < 6 : orange7 + 1 : EndIf
+Next : Next
+AssertTrue(Bool(blue7 > 3000 And orange7 > 150), "Bars and a line are drawn in their colours (" + Str(blue7) + ", " + Str(orange7) + ")")
+FrameAt(330, 300) : ch7 = ChartFrame(@cv7(0), @cl7(0))
+AssertTrue(Bool(ch7 = 2), "The pointer finds its place (" + Str(ch7) + ")")
+Dim pv7.f(9) : For w7I = 0 To 9 : pv7(w7I) = 10 : Next
+Define pie7.i
+FreshStart()
+For w7I = 1 To 90 : FrameAt(5, 700) : NeonF_PieChart(718, 100, 100, 400, 200, "", @pv7(0), 10, "a|b|c|d|e|f|g|h|i|j", #False) : FrameDone() : Next
+glClear_(#GL_COLOR_BUFFER_BIT) : FrameAt(5, 700) : NeonF_PieChart(718, 100, 100, 400, 200, "", @pv7(0), 10, "a|b|c|d|e|f|g|h|i|j", #False) : FrameDone()
+glReadPixels_(0, 0, 1280, 720, #GL_RGBA, #GL_UNSIGNED_BYTE, *px7)
+AssertTrue(Bool(Abs(ReadPx(*px7, 1280, 720, 216, 150, 0) - $33) < 8 And ReadPx(*px7, 1280, 720, 320, 110, 0) < 10), "The first slice starts at the top, nothing is drawn outside")
+FrameAt(170, 180) : pie7 = NeonF_PieChart(718, 100, 100, 400, 200, "", @pv7(0), 10, "a|b|c|d|e|f|g|h|i|j", #False) : FrameDone()
+AssertTrue(Bool(pie7 = 7), "The eighth slice is the rest together (" + Str(pie7) + ")")
+
+; --- 10q. Dragging ---
+Procedure.b DragFrame(*Got.String)
+  Protected r.b
+  NeonF_DragSource(719, 100, 100, 100, 40, "card", "seven", "Card 7")
+  r = NeonF_DropTarget(400, 100, 200, 200, "card|files", *Got)
+  FrameDone()
+  ProcedureReturn r
+EndProcedure
+Define got7.String, gotIt.b
+FreshStart() : FrameAt(150, 120, #True) : DragFrame(@got7) : FrameAt(300, 150, #True) : DragFrame(@got7)
+AssertTrue(NeonF_DragActive("card"), "A drag starts when the pointer has moved")
+FrameAt(500, 200, #True) : DragFrame(@got7) : FrameAt(500, 200) : gotIt = DragFrame(@got7)
+AssertTrue(Bool(gotIt And got7\s = "seven" And Not NeonF_DragActive()), "and arrives where it is let go")
+FrameAt(150, 120, #True) : DragFrame(@got7) : FrameAt(300, 400, #True) : DragFrame(@got7) : FrameAt(300, 400) : gotIt = DragFrame(@got7)
+AssertTrue(Bool(Not gotIt And Not NeonF_DragActive()), "beside every target it is given up")
+nfSysType = "files" : nfSysData = "C:\a.txt" + #LF$ + "C:\b.txt" : FrameAt(500, 200) : gotIt = DragFrame(@got7)
+AssertTrue(Bool(gotIt And CountString(got7\s, #LF$) = 1), "Files from the system come to the same place")
+
+; --- 10r. Real window messages through NeonF_HostEvent (none of them touches the keyboard or the mouse) ---
+CompilerIf #PB_Compiler_OS = #PB_OS_Windows
+  Procedure PumpEvents()
+    Protected ev.i
+    Repeat : ev = WindowEvent() : If ev : NeonF_HostEvent(ev) : EndIf : Until ev = 0
+  EndProcedure
+  FreshStart() : PumpEvents() : nfResetHost()
+  Define hwnd7.i = GadgetID(Gadget)
+  PostMessage_(hwnd7, #WM_KEYDOWN, #VK_TAB, 0) : PumpEvents() : PostMessage_(hwnd7, #WM_KEYDOWN, 'H', 0) : PumpEvents()
+  PostMessage_(hwnd7, #WM_KEYDOWN, 'I', 0) : PumpEvents()
+  PostMessage_(hwnd7, #WM_RBUTTONDOWN, #MK_RBUTTON, 100 | (100 << 16)) : PostMessage_(hwnd7, #WM_RBUTTONUP, 0, 100 | (100 << 16))
+  PostMessage_(hwnd7, #WM_LBUTTONDOWN, #MK_LBUTTON, 100 | (100 << 16)) : PostMessage_(hwnd7, #WM_LBUTTONUP, 0, 100 | (100 << 16))
+  PumpEvents()
+  Define keys7.s : ForEach nfKeys() : keys7 + Str(nfKeys()\Code) + " " : Next
+  AssertTrue(Bool(keys7 = "9 72 73 "), "Three keys in one go are all kept, Tab among them (" + keys7 + ")")
+  AssertTrue(Bool(nfHostRight And nfHostClick And Not nfHostDown), "A click shorter than a frame is kept, the right button too")
+  NeonF_HostFrame(0.016, #False)
+  AssertTrue(Bool(Neon_KeyCode = 9 And Neon_MouseClicked And NeonF_RightClicked And ListSize(nfKeys()) = 2), "NeonF_HostFrame gives a frame the first of them")
+  FrameDone() : NeonF_HostFrame(0.016, #False)
+  AssertTrue(Bool(Neon_KeyCode = 'H' And Not Neon_MouseDown And Not NeonF_RightClicked), "and the next one the next")
+  FrameDone() : nfResetHost()
+CompilerEndIf
+FreeMemory(*px7)
+SetClipboardText(ClipWas)
 
 NeonF_Shutdown()
 

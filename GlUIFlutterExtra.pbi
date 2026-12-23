@@ -19,6 +19,9 @@ Structure nfLayoutFrame
   Vertical.b   ; Flex
   RemMain.f    ; Flex: what NeonF_LayoutExpanded shares out
   Cols.i : Index.i : RowH.f    ; Grid
+  AutoKey.s                    ; NeonF_AutoBegin: whose sizes are being added up
+  AccN.i : AccMain.f : AccCross.f : AccWeight.f
+  Cross.i : Weight.f
 EndStructure
 
 Global nfDragRangeID.i = 0, nfDragRangeThumb.i = 0
@@ -38,7 +41,9 @@ Global nfTblInside.b = #False
 Global nfTblID.i = 0
 Global nfTblX.f, nfTblY.f, nfTblW.f, nfTblH.f, nfTblRowH.f, nfTblHeadH.f
 Global Dim nfTblColX.f(16)         ; where each column starts, and the end of the last
-Global nfTblCols.i = 0, nfTblRow.i = 0, nfTblTop.i = 0
+Global nfTblCols.i = 0, nfTblRow.i = 0, nfTblTop.f = 0.0, nfTblFirst.i = 0, nfTblWant.i = 0
+Global nfTblLazy.i = -1, nfTblGiven.i = -1
+Global NewMap nfTblOwnTop.i()          ; where a table without *ScrollTop is scrolled to
 Global *nfTblTopPtr.Integer = 0
 
 Global Dim nfLayoutStack.nfLayoutFrame(15)
@@ -54,7 +59,7 @@ Procedure nfResetExtra()
   ClearMap(nfExpH())
   ClearMap(nfSpinEdit())
   ClearMap(nfRangeThumb())
-  ClearMap(nfTableCount())
+  ClearMap(nfTableCount()) : ClearMap(nfTblOwnTop()) : nfTblLazy = -1
   nfExpInside = #False : nfExpClipped = #False
   nfTblInside = #False : *nfTblTopPtr = 0
   nfLayoutDepth = 0 : nfLayoutOver = 0
@@ -158,7 +163,7 @@ Procedure.b NeonF_RangeSlider(ID.i, X.f, Y.f, W.f, H.f, *Low.Float, *High.Float,
 
   Protected over.b = Bool(Enabled And nfCanHit(X, Y + labelH, W, nfMax(H - labelH, Neon_S(24.0))))
   If Enabled And Not NeonF_OverlayBlocksMouse()
-    Neon_HotZone(X, Y + labelH, W, nfMax(H - labelH, Neon_S(24.0)), Neon_HotKey(45, ID, 0))
+    nfZone(X, Y + labelH, W, nfMax(H - labelH, Neon_S(24.0)), Neon_HotKey(45, ID, 0))
   EndIf
 
   Protected changed.b = #False
@@ -248,13 +253,15 @@ Procedure.b NeonF_TextArea(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = "",
   Protected visLines.i = nfMax(Int((H - padY * 2.0) / lh), 1)
   Protected zone.i = Neon_HotKey(46, ID, 0)
   Protected over.b = Bool(Enabled And nfCanHit(X, Y, W - Neon_S(12.0), H))
-  Protected changed.b = #False, focused.b, line.i, pos.i, toLine.i, goal.f, keep.b, soft.b, maxTop.i, cx.f
-  If Enabled And Not NeonF_OverlayBlocksMouse() : Neon_HotZone(X, Y, W - Neon_S(12.0), H, zone) : EndIf
+  Protected changed.b = #False, focused.b, line.i, pos.i, toLine.i, goal.f, keep.b, soft.b, maxTop.i, cx.f, lo.i, hi.i
+  If Enabled And Not NeonF_OverlayBlocksMouse() : nfZone(X, Y, W - Neon_S(12.0), H, zone) : EndIf
 
   If *ScrollLine : *S\Top = *ScrollLine\i : EndIf
-  If Enabled And Neon_Wheel <> 0 And nfCanHit(X, Y, W, H)
+  Protected scrollKey.s = "area" + key
+  If Enabled And Neon_Wheel <> 0 And nfScrollMine(scrollKey) And nfCanHit(X, Y, W, H)
     *S\Top - Neon_Wheel * 2 : Neon_Wheel = 0
   EndIf
+  *S\Top + nfGlideRows(scrollKey, lh)
 
   nfEdShown = #False
   focused = nfEditFocus(ID, *S, *Text, over, Neon_Hit(X, Y, W, H), zone, Enabled)
@@ -273,6 +280,11 @@ Procedure.b NeonF_TextArea(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = "",
     If line < 0 : line = 0 : EndIf
     pos = nfAreaHit(*S, *f, line, Neon_MX - (X + padX) + *S\ScrollX)
     nfEditMove(*S, pos, nfEdExtend) : *S\AtLineEnd = nfAreaAtEnd
+    If nfEdClicks = 2
+      nfWordAt(*Text\s, pos, @lo, @hi) : *S\Anchor = lo : *S\Caret = hi : nfEditDragID = 0
+    ElseIf nfEdClicks >= 3
+      *S\Anchor = *S\LineStart(line) : *S\Caret = *S\Anchor + *S\LineLen(line) : nfEditDragID = 0 : nfClickN = 0
+    EndIf
   EndIf
 
   If focused
@@ -354,7 +366,7 @@ Procedure.b NeonF_TextArea(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = "",
   If *Text\s = "" And Placeholder <> ""
     Neon_Text(*f, X + padX, Y + padY, Placeholder, *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB, 0.65 * alpha)
   EndIf
-  Protected li.i, row.s, ly.f, tx.f = X + padX - *S\ScrollX, lo.i, hi.i, a.i, b.i, x1.f, x2.f
+  Protected li.i, row.s, ly.f, tx.f = X + padX - *S\ScrollX, a.i, b.i, x1.f, x2.f
   nfEditRange(*S, @lo, @hi)
   For li = *S\Top To *S\Top + visLines
     If li >= *S\LineCount : Break : EndIf
@@ -383,6 +395,7 @@ Procedure.b NeonF_TextArea(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = "",
                    *S\LineCount, visLines, @topLine)
   *S\Top = topLine
   If *ScrollLine : *ScrollLine\i = topLine : EndIf
+  nfScrollSeen(scrollKey, X, Y, W, H, Bool(*S\LineCount > visLines))
   ProcedureReturn changed
 EndProcedure
 
@@ -428,7 +441,7 @@ Procedure.b NeonF_SpinBox(ID.i, X.f, Y.f, W.f, H.f, *Value.Float, MinVal.f = 0.0
   Protected fx.f = X + btnS + Neon_S(6.0), room.f = nfMax(W - btnS * 2.0 - Neon_S(12.0), 1.0)
   Protected zone.i = Neon_HotKey(9, ID, 0), tx.f = fx
   If *f : tx = fx + nfMax((room - GetGLTextWidth(*f, *E\s)) * 0.5, 0.0) : EndIf
-  If Enabled And Not NeonF_OverlayBlocksMouse() : Neon_HotZone(fx, Y, room, H, zone) : EndIf
+  If Enabled And Not NeonF_OverlayBlocksMouse() : nfZone(fx, Y, room, H, zone) : EndIf
   If Enabled And Neon_FocusID = ID And Neon_KeyChar >= 32 And Not Neon_KeyCtrl
     If Neon_KeyChar = ',' : Neon_KeyChar = '.' : EndIf
     If FindString("0123456789.-+", Chr(Neon_KeyChar)) = 0 : Neon_KeyChar = 0 : EndIf
@@ -544,7 +557,7 @@ Procedure.b NeonF_DatePicker(ID.i, X.f, Y.f, W.f, H.f, *Year.Integer, *Month.Int
     isSel = Bool(*Day\i = d)
     over = nfCanHit(gridX + col * colW, gridY + row * cellH, colW, cellH)
     If Not NeonF_OverlayBlocksMouse()
-      Neon_HotZone(gridX + col * colW, gridY + row * cellH, colW, cellH, Neon_HotKey(47, ID, d))
+      nfZone(gridX + col * colW, gridY + row * cellH, colW, cellH, Neon_HotKey(47, ID, d))
     EndIf
     If over And Neon_MouseClicked And Not isSel
       *Day\i = d : isSel = #True : changed = #True
@@ -598,8 +611,8 @@ Procedure.b NeonF_TimePicker(ID.i, X.f, Y.f, W.f, H.f, *Hour.Integer, *Minute.In
   ; Hour pill
   Protected zones.b = Bool(Not NeonF_OverlayBlocksMouse())
   If zones
-    Neon_HotZone(startX, topY, pillW, pillH, Neon_HotKey(61, ID, 0))
-    Neon_HotZone(startX + pillW + Neon_S(18.0), topY, pillW, pillH, Neon_HotKey(61, ID, 1))
+    nfZone(startX, topY, pillW, pillH, Neon_HotKey(61, ID, 0))
+    nfZone(startX + pillW + Neon_S(18.0), topY, pillW, pillH, Neon_HotKey(61, ID, 1))
   EndIf
   If nfCanHit(startX, topY, pillW, pillH) And Neon_MouseClicked : mode = 0 : nfTimeMode(key) = 0 : EndIf
   If mode = 0
@@ -627,8 +640,8 @@ Procedure.b NeonF_TimePicker(ID.i, X.f, Y.f, W.f, H.f, *Hour.Integer, *Minute.In
   If Not Use24H
     Protected apX.f = minX + pillW + Neon_S(10.0), apW.f = Neon_S(44.0), halfH.f = pillH * 0.5
     If zones
-      Neon_HotZone(apX, topY, apW, halfH, Neon_HotKey(61, ID, 2))
-      Neon_HotZone(apX, topY + halfH, apW, halfH, Neon_HotKey(61, ID, 3))
+      nfZone(apX, topY, apW, halfH, Neon_HotKey(61, ID, 2))
+      nfZone(apX, topY + halfH, apW, halfH, Neon_HotKey(61, ID, 3))
     EndIf
     If nfCanHit(apX, topY, apW, halfH) And Neon_MouseClicked And isPM : *Hour\i - 12 : isPM = #False : changed = #True : EndIf
     If nfCanHit(apX, topY + halfH, apW, halfH) And Neon_MouseClicked And Not isPM : *Hour\i + 12 : isPM = #True : changed = #True : EndIf
@@ -662,9 +675,9 @@ Procedure.b NeonF_TimePicker(ID.i, X.f, Y.f, W.f, H.f, *Hour.Integer, *Minute.In
   Protected dx.f = Neon_MX - dcx, dy.f = Neon_MY - dcy
   Protected dist.f = Sqr(dx * dx + dy * dy)
   If Not NeonF_OverlayBlocksMouse()
-    Neon_HotZone(dcx - dialR, dcy - dialR, dialR * 2.0, dialR * 2.0, Neon_HotKey(48, ID, 0))
+    nfZone(dcx - dialR, dcy - dialR, dialR * 2.0, dialR * 2.0, Neon_HotKey(48, ID, 0))
   EndIf
-  If dist <= dialR And Neon_MouseClicked And Not NeonF_OverlayBlocksMouse()
+  If dist <= dialR And Neon_MouseClicked And nfInClip() And Not NeonF_OverlayBlocksMouse()
     nfDragTimeID = ID
   EndIf
   If Not Neon_MouseDown And nfDragTimeID = ID : nfDragTimeID = 0 : EndIf
@@ -759,9 +772,9 @@ Procedure.b NeonF_ColorPicker(ID.i, X.f, Y.f, W.f, H.f, *R.Float, *G.Float, *B.F
 
   Protected changed.b = #False
   If Not NeonF_OverlayBlocksMouse()
-    Neon_HotZone(svX, svY, svW, svH, Neon_HotKey(49, ID, 1))
-    Neon_HotZone(svX, hueY, svW, barH, Neon_HotKey(49, ID, 2))
-    If *A : Neon_HotZone(svX, alpY, svW, barH, Neon_HotKey(49, ID, 3)) : EndIf
+    nfZone(svX, svY, svW, svH, Neon_HotKey(49, ID, 1))
+    nfZone(svX, hueY, svW, barH, Neon_HotKey(49, ID, 2))
+    If *A : nfZone(svX, alpY, svW, barH, Neon_HotKey(49, ID, 3)) : EndIf
   EndIf
 
   If Neon_NavOn And Not NeonF_OverlayBlocksMouse()
@@ -773,22 +786,22 @@ Procedure.b NeonF_ColorPicker(ID.i, X.f, Y.f, W.f, H.f, *R.Float, *G.Float, *B.F
       Case #PB_Shortcut_Up    : navY = 0.02
       Case #PB_Shortcut_Down  : navY = -0.02
     EndSelect
-    If Neon_Hit(svX, svY, svW, svH)
+    If nfHit(svX, svY, svW, svH)
       If Neon_Wheel <> 0 : navY + Neon_Wheel * 0.02 : Neon_Wheel = 0 : EndIf
       If navX <> 0.0 Or navY <> 0.0
         sVal = nfClamp(sVal + navX, 0.0, 1.0) : vVal = nfClamp(vVal + navY, 0.0, 1.0)
         nfHsvToRgb(hVal, sVal, vVal, *R, *G, *B) : changed = #True : Neon_KeyCode = 0
       EndIf
-    ElseIf Neon_Hit(svX, hueY, svW, barH) And navX <> 0.0
+    ElseIf nfHit(svX, hueY, svW, barH) And navX <> 0.0
       hVal = nfClamp(hVal + navX, 0.0, 0.9999) : nfCpHue(key) = hVal
       nfHsvToRgb(hVal, sVal, vVal, *R, *G, *B) : changed = #True : Neon_KeyCode = 0
-    ElseIf *A And Neon_Hit(svX, alpY, svW, barH) And navX <> 0.0
+    ElseIf *A And nfHit(svX, alpY, svW, barH) And navX <> 0.0
       *A\f = nfClamp(*A\f + navX, 0.0, 1.0) : changed = #True : Neon_KeyCode = 0
     EndIf
   ElseIf Neon_MouseClicked And Not NeonF_OverlayBlocksMouse()
-    If Neon_Hit(svX, svY, svW, svH) : nfDragColorID = ID : nfDragColorPart = 1
-    ElseIf Neon_Hit(svX, hueY, svW, barH) : nfDragColorID = ID : nfDragColorPart = 2
-    ElseIf *A And Neon_Hit(svX, alpY, svW, barH) : nfDragColorID = ID : nfDragColorPart = 3
+    If nfHit(svX, svY, svW, svH) : nfDragColorID = ID : nfDragColorPart = 1
+    ElseIf nfHit(svX, hueY, svW, barH) : nfDragColorID = ID : nfDragColorPart = 2
+    ElseIf *A And nfHit(svX, alpY, svW, barH) : nfDragColorID = ID : nfDragColorPart = 3
     EndIf
   EndIf
   If Not Neon_MouseDown And nfDragColorID = ID : nfDragColorID = 0 : nfDragColorPart = 0 : EndIf
@@ -852,8 +865,9 @@ Procedure.f NeonF_ExpansionHeight(ID.i)
   ProcedureReturn Neon_S(48.0)
 EndProcedure
 
-Procedure.b NeonF_ExpansionBegin(ID.i, X.f, Y.f, W.f, Title.s, *Expanded.Integer, Subtitle.s = "", ContentH.f = 120.0)
+Procedure.b NeonF_ExpansionBegin(ID.i, X.f, Y.f, W.f, Title.s, *Expanded.Integer, Subtitle.s = "", ContentH.f = -1.0)
   If Not *Expanded : ProcedureReturn #False : EndIf
+  If ContentH < 0.0 : ContentH = Neon_S(120.0) : EndIf
   nfEnsureTheme()
   Protected *T.NeonFTheme = @NeonF_Theme
   Protected headH.f = Neon_S(48.0) : If Subtitle <> "" : headH = Neon_S(56.0) : EndIf
@@ -868,7 +882,7 @@ Procedure.b NeonF_ExpansionBegin(ID.i, X.f, Y.f, W.f, Title.s, *Expanded.Integer
   NeonF_RoundBorder(X, Y, W, totalH, rad, Neon_S(1.0), *T\OutlineVarR, *T\OutlineVarG, *T\OutlineVarB, 0.55)
 
   Protected over.b = nfCanHit(X, Y, W, headH)
-  If Not NeonF_OverlayBlocksMouse() : Neon_HotZone(X, Y, W, headH, Neon_HotKey(50, ID, 0)) : EndIf
+  If Not NeonF_OverlayBlocksMouse() : nfZone(X, Y, W, headH, Neon_HotKey(50, ID, 0)) : EndIf
   Protected hv.f = Neon_Animate("nfexph:" + Str(ID), Bool(over), 18.0, 0.0)
   If hv > 0.005
     NeonF_RoundRect(X, Y, W, headH, rad, *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB, hv * 0.07)
@@ -912,7 +926,8 @@ EndProcedure
 ; ----------------------------------------------------------------------------
 ; MATERIAL DATA TABLE (Curved container, sortable headers, scroll rows)
 ; ----------------------------------------------------------------------------
-Procedure.b NeonF_TableBegin(ID.i, X.f, Y.f, W.f, H.f, Columns.s, *SortCol.Integer = 0, *SortAsc.Integer = 0, *ScrollTop.Integer = 0, RowH.f = 36.0, Widths.s = "")
+Procedure.b NeonF_TableBegin(ID.i, X.f, Y.f, W.f, H.f, Columns.s, *SortCol.Integer = 0, *SortAsc.Integer = 0, *ScrollTop.Integer = 0, RowH.f = -1.0, Widths.s = "")
+  If RowH < 0.0 : RowH = Neon_S(36.0) : EndIf
   nfEnsureTheme()
   Protected *T.NeonFTheme = @NeonF_Theme
   Protected count.i = CountString(Columns, "|") + 1
@@ -922,6 +937,10 @@ Procedure.b NeonF_TableBegin(ID.i, X.f, Y.f, W.f, H.f, Columns.s, *SortCol.Integ
   nfTblRowH = nfMax(RowH, Neon_S(26.0))
   nfTblHeadH = Neon_S(40.0)
   nfTblCols = count : nfTblRow = 0
+  If Not *ScrollTop
+    If Not FindMapElement(nfTblOwnTop(), Str(ID)) : AddMapElement(nfTblOwnTop(), Str(ID)) : EndIf
+    *ScrollTop = @nfTblOwnTop()
+  EndIf
   *nfTblTopPtr = *ScrollTop
   nfTblInside = #True
 
@@ -932,13 +951,16 @@ Procedure.b NeonF_TableBegin(ID.i, X.f, Y.f, W.f, H.f, Columns.s, *SortCol.Integ
   Protected maxTop.i = total - vis : If maxTop < 0 : maxTop = 0 : EndIf
   Protected curTop.i = 0 : If *ScrollTop : curTop = *ScrollTop\i : EndIf
 
-  If Neon_Wheel <> 0 And nfCanHit(X, bodyY, W, bodyH)
+  Protected scrollKey.s = "table" + Str(ID)
+  If Neon_Wheel <> 0 And nfScrollMine(scrollKey) And nfCanHit(X, bodyY, W, bodyH)
     curTop - Neon_Wheel * 3 : Neon_Wheel = 0
   EndIf
+  curTop + nfGlideRows(scrollKey, nfTblRowH)
+  nfTblLazy = -1 : nfTblGiven = -1 : nfTblWant = curTop
   If curTop > maxTop : curTop = maxTop : EndIf
   If curTop < 0 : curTop = 0 : EndIf
   If *ScrollTop : *ScrollTop\i = curTop : EndIf
-  nfTblTop = curTop
+  nfTblFirst = curTop : nfTblTop = nfSmoothTop(scrollKey, curTop)
 
   Protected rad.f = Neon_S(*T\RadiusMedium)
   NeonF_RoundRect(X, Y, W, H, rad, *T\SurfaceLowR, *T\SurfaceLowG, *T\SurfaceLowB, 1.0)
@@ -966,7 +988,7 @@ Procedure.b NeonF_TableBegin(ID.i, X.f, Y.f, W.f, H.f, Columns.s, *SortCol.Integ
     title = StringField(Columns, ci + 1, "|")
     overH = Bool(*SortCol And nfCanHit(cx, Y, colW, nfTblHeadH))
     If *SortCol And Not NeonF_OverlayBlocksMouse()
-      Neon_HotZone(cx, Y, colW, nfTblHeadH, Neon_HotKey(51, ID, ci))
+      nfZone(cx, Y, colW, nfTblHeadH, Neon_HotKey(51, ID, ci))
     EndIf
     If overH And Neon_MouseClicked
       If *SortCol\i = ci And *SortAsc
@@ -1001,12 +1023,17 @@ Procedure.b NeonF_TableRow(Cells.s, Selected.b = #False)
   Protected bodyY.f = nfTblY + nfTblHeadH
   Protected bodyH.f = nfTblH - nfTblHeadH - Neon_S(4.0)
   Protected ry.f = bodyY + (idx - nfTblTop) * nfTblRowH
+  Protected vis.i = nfMax(Int(bodyH / nfTblRowH), 1)
+  If nfTblLazy < 0 And (idx = nfTblFirst - 1 Or idx = nfTblFirst + vis)
+    nfHideRow(nfTblX, ry, nfTblW - Neon_S(14.0), nfTblRowH, Neon_HotKey(52, nfTblID, idx), "table" + Str(nfTblID),
+              *nfTblTopPtr, nfTblFirst + Bool(idx > nfTblFirst) * 2 - 1)
+  EndIf
   If ry + nfTblRowH <= bodyY Or ry >= bodyY + bodyH : ProcedureReturn #False : EndIf
 
   Protected innerW.f = nfTblW - Neon_S(14.0)
   Protected over.b = Bool(nfCanHit(nfTblX, ry, innerW, nfTblRowH) And Neon_MY >= bodyY And Neon_MY < bodyY + bodyH)
-  If ry >= bodyY And ry + nfTblRowH <= bodyY + bodyH And Not NeonF_OverlayBlocksMouse()
-    Neon_HotZone(nfTblX, ry, innerW, nfTblRowH, Neon_HotKey(52, nfTblID, idx))
+  If idx >= nfTblFirst And idx < nfTblFirst + vis And Not NeonF_OverlayBlocksMouse()
+    nfZone(nfTblX, ry, innerW, nfTblRowH, Neon_HotKey(52, nfTblID, idx))
   EndIf
 
   If Selected
@@ -1039,19 +1066,56 @@ EndProcedure
 Procedure NeonF_TableEnd()
   If Not nfTblInside : ProcedureReturn : EndIf
   nfScissorPop()
+  If nfTblLazy >= 0 : nfTblRow = nfTblLazy : nfTblLazy = -1 : EndIf
   nfTableCount(Str(nfTblID)) = nfTblRow
   Protected bodyY.f = nfTblY + nfTblHeadH
   Protected bodyH.f = nfMax(nfTblH - nfTblHeadH - Neon_S(4.0), 1.0)
   Protected vis.i = nfMax(Int(bodyH / nfTblRowH), 1)
-  Protected dummyTop.i = nfTblTop
-  If *nfTblTopPtr
-    NeonF_ScrollBarV(nfTblID + 750000, nfTblX + nfTblW - Neon_S(12.0), bodyY + Neon_S(2.0),
-                     Neon_S(10.0), bodyH - Neon_S(4.0), nfTblRow, vis, *nfTblTopPtr)
-  Else
-    NeonF_ScrollBarV(nfTblID + 750000, nfTblX + nfTblW - Neon_S(12.0), bodyY + Neon_S(2.0),
-                     Neon_S(10.0), bodyH - Neon_S(4.0), nfTblRow, vis, @dummyTop)
-  EndIf
+  NeonF_ScrollBarV(nfTblID + 750000, nfTblX + nfTblW - Neon_S(12.0), bodyY + Neon_S(2.0),
+                   Neon_S(10.0), bodyH - Neon_S(4.0), nfTblRow, vis, *nfTblTopPtr)
+  nfScrollSeen("table" + Str(nfTblID), nfTblX, bodyY, nfTblW, bodyH, Bool(nfTblRow > vis))
   nfTblInside = #False
+EndProcedure
+
+; A table too long to walk through, as NeonF_ListRows and NeonF_ListNext:
+;   NeonF_TableBegin(...) : NeonF_TableRows(Count)
+;   While NeonF_TableNext(@Row) : NeonF_TableRow(Cells(Row)) : Wend
+;   NeonF_TableEnd()
+Procedure NeonF_TableRows(Count.i)
+  If Not nfTblInside Or Not *nfTblTopPtr : ProcedureReturn : EndIf
+  Protected vis.i = nfMax(Int((nfTblH - nfTblHeadH - Neon_S(4.0)) / nfTblRowH), 1), maxTop.i = Count - vis
+  If Count < 0 : Count = 0 : EndIf
+  If maxTop < 0 : maxTop = 0 : EndIf
+  nfTblLazy = Count : nfTblGiven = -1
+  *nfTblTopPtr\i = nfTblWant
+  If *nfTblTopPtr\i > maxTop : *nfTblTopPtr\i = maxTop : EndIf
+  If *nfTblTopPtr\i < 0 : *nfTblTopPtr\i = 0 : EndIf
+  If nfTableCount(Str(nfTblID)) = 0 : Neon_Animation("nftop:table" + Str(nfTblID)) = *nfTblTopPtr\i : EndIf
+  nfTblFirst = *nfTblTopPtr\i : nfTblTop = nfSmoothTop("table" + Str(nfTblID), nfTblFirst)
+EndProcedure
+
+Procedure.b NeonF_TableNext(*Row.Integer)
+  If Not nfTblInside Or nfTblLazy < 0 Or Not *Row : ProcedureReturn #False : EndIf
+  Protected bodyY.f = nfTblY + nfTblHeadH, bodyH.f = nfTblH - nfTblHeadH - Neon_S(4.0)
+  Protected vis.i = nfMax(Int(bodyH / nfTblRowH), 1), rowW.f = nfTblW - Neon_S(14.0), key.s = "table" + Str(nfTblID)
+  If nfTblGiven < 0
+    nfTblRow = Int(nfTblTop) : If nfTblRow < 0 : nfTblRow = 0 : EndIf
+    If nfTblFirst > 0
+      nfHideRow(nfTblX, bodyY - nfTblRowH, rowW, nfTblRowH, Neon_HotKey(52, nfTblID, nfTblFirst - 1), key, *nfTblTopPtr, nfTblFirst - 1)
+    EndIf
+  ElseIf nfTblRow = nfTblGiven
+    nfTblRow + 1
+  EndIf
+  NeonF_RowY = bodyY + (nfTblRow - nfTblTop) * nfTblRowH
+  If nfTblRow >= nfTblLazy Or NeonF_RowY >= bodyY + bodyH
+    If nfTblFirst + vis < nfTblLazy
+      nfHideRow(nfTblX, bodyY + vis * nfTblRowH, rowW, nfTblRowH, Neon_HotKey(52, nfTblID, nfTblFirst + vis), key, *nfTblTopPtr, nfTblFirst + 1)
+    EndIf
+    ProcedureReturn #False
+  EndIf
+  nfTblGiven = nfTblRow : *Row\i = nfTblRow
+  NeonF_RowX = nfTblX : NeonF_RowW = rowW : NeonF_RowH = nfTblRowH
+  ProcedureReturn #True
 EndProcedure
 
 ; ----------------------------------------------------------------------------
@@ -1176,18 +1240,25 @@ Procedure nfLayoutPush(Mode.i, X.f, Y.f, W.f, H.f, GapX.f, GapY.f, Pad.f)
   nfLayoutStack(nfLayoutDepth)\GapX = GapX
   nfLayoutStack(nfLayoutDepth)\GapY = GapY
   nfLayoutStack(nfLayoutDepth)\Vertical = #False : nfLayoutStack(nfLayoutDepth)\RemMain = 0.0
+  nfLayoutStack(nfLayoutDepth)\AutoKey = "" : nfLayoutStack(nfLayoutDepth)\AccN = 0 : nfLayoutStack(nfLayoutDepth)\AccMain = 0.0
+  nfLayoutStack(nfLayoutDepth)\AccCross = 0.0 : nfLayoutStack(nfLayoutDepth)\AccWeight = 0.0
+  nfLayoutStack(nfLayoutDepth)\Cross = 0 : nfLayoutStack(nfLayoutDepth)\Weight = 0.0
   nfLayoutDepth + 1
 EndProcedure
 
-Procedure NeonF_LayoutRow(X.f, Y.f, W.f, H.f, Gap.f = 8.0, Pad.f = 0.0)
+Procedure NeonF_LayoutRow(X.f, Y.f, W.f, H.f, Gap.f = -1.0, Pad.f = 0.0)
+  If Gap < 0.0 : Gap = Neon_S(8.0) : EndIf
   nfLayoutPush(0, X, Y, W, H, Gap, Gap, Pad)
 EndProcedure
 
-Procedure NeonF_LayoutColumn(X.f, Y.f, W.f, H.f, Gap.f = 8.0, Pad.f = 0.0)
+Procedure NeonF_LayoutColumn(X.f, Y.f, W.f, H.f, Gap.f = -1.0, Pad.f = 0.0)
+  If Gap < 0.0 : Gap = Neon_S(8.0) : EndIf
   nfLayoutPush(1, X, Y, W, H, Gap, Gap, Pad)
 EndProcedure
 
-Procedure NeonF_LayoutWrap(X.f, Y.f, W.f, H.f, GapX.f = 8.0, GapY.f = 8.0, Pad.f = 0.0)
+Procedure NeonF_LayoutWrap(X.f, Y.f, W.f, H.f, GapX.f = -1.0, GapY.f = -1.0, Pad.f = 0.0)
+  If GapX < 0.0 : GapX = Neon_S(8.0) : EndIf
+  If GapY < 0.0 : GapY = Neon_S(8.0) : EndIf
   nfLayoutPush(2, X, Y, W, H, GapX, GapY, Pad)
 EndProcedure
 
@@ -1223,6 +1294,14 @@ Procedure NeonF_LayoutNext(ItemW.f, ItemH.f, *OutX.Float, *OutY.Float)
       If ItemH > *L\RowMaxH : *L\RowMaxH = ItemH : EndIf
     Case 3 ; Flex
       *OutX\f = *L\CurX : *OutY\f = *L\CurY
+      If *L\AutoKey <> ""
+        *L\AccN + 1
+        If *L\Vertical
+          *OutX\f + (*L\W - ItemW) * *L\Cross * 0.5 : *L\AccMain + ItemH : *L\AccCross = nfMax(*L\AccCross, ItemW)
+        Else
+          *OutY\f + (*L\H - ItemH) * *L\Cross * 0.5 : *L\AccMain + ItemW : *L\AccCross = nfMax(*L\AccCross, ItemH)
+        EndIf
+      EndIf
       If *L\Vertical : *L\CurY + ItemH + *L\GapY : Else : *L\CurX + ItemW + *L\GapX : EndIf
     Case 4 ; Grid
       nfGridNext(*L, *OutX, *OutY, 0, 0)
@@ -1235,6 +1314,11 @@ Procedure NeonF_LayoutSpace(Amount.f)
   If *L\Mode = 1 Or (*L\Mode = 3 And *L\Vertical) : *L\CurY + Amount : Else : *L\CurX + Amount : EndIf
 EndProcedure
 
+Declare nfAutoStore(*L.nfLayoutFrame)
+
 Procedure NeonF_LayoutEnd()
-  If nfLayoutOver > 0 : nfLayoutOver - 1 : ElseIf nfLayoutDepth > 0 : nfLayoutDepth - 1 : EndIf
+  If nfLayoutOver > 0 : nfLayoutOver - 1 : ProcedureReturn : EndIf
+  If nfLayoutDepth <= 0 : ProcedureReturn : EndIf
+  nfLayoutDepth - 1
+  If nfLayoutStack(nfLayoutDepth)\AutoKey <> "" : nfAutoStore(@nfLayoutStack(nfLayoutDepth)) : EndIf
 EndProcedure

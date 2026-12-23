@@ -701,7 +701,7 @@ Procedure OpenGLWindow(Title.s, Width.i, Height.i, Flags.i = #PB_Window_SystemMe
   
   Util_MainWindowID = OpenWindow(#PB_Any, 0, 0, Width, Height, Title, Flags) 
   If Util_MainWindowID
-    Util_MainGadgetID = OpenGLGadget(#PB_Any, 0, 0, Width, Height, #PB_OpenGL_Keyboard)
+    Util_MainGadgetID = OpenGLGadget(#PB_Any, 0, 0, Width, Height, #PB_OpenGL_Keyboard | #PB_OpenGL_8BitStencilBuffer)
     
     ;  LINUX FIX: Force GTK3 to physically realize the window in memory
     CompilerIf #PB_Compiler_OS = #PB_OS_Linux

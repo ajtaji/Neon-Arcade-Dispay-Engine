@@ -537,7 +537,7 @@ mix both in the same window.
   `NeonF_ThemeFromSeed(R, G, B, Dark)` derive a full Material 3 colour scheme (`NeonFTheme`) from any seed colour;
   `NeonF_FontsInit` / `NeonF_Text` provide a 5-role Material 3 typography scale; `NeonF_Ease` and `NeonF_Spring`
   supply Flutter easing curves and sub-stepped harmonic spring motion.
-- **Full widget kit (`GlUIFlutter.pbi` auto-includes `GlUIFlutterEdit.pbi`, `GlUIFlutterNav.pbi`, `GlUIFlutterExtra.pbi` and `GlUIFlutterPro.pbi`):**
+- **Full widget kit (`GlUIFlutter.pbi` auto-includes `GlUIFlutterEdit.pbi`, `GlUIFlutterNav.pbi`, `GlUIFlutterExtra.pbi`, `GlUIFlutterPro.pbi`, `GlUIFlutterHost.pbi` and `GlUIFlutterView.pbi`):**
   - *Surfaces & buttons:* `NeonF_Card`, `NeonF_GlassCard`, `NeonF_Divider`, `NeonF_Badge`, `NeonF_Shimmer`,
     `NeonF_Button` (with leading icons & `#NEONF_BTN_DANGER`), `NeonF_FAB`, `NeonF_IconButton`
   - *Selection & inputs:* `NeonF_Switch`, `NeonF_SwitchTile`, `NeonF_Checkbox`, `NeonF_Radio`, `NeonF_Slider`,
@@ -559,7 +559,9 @@ mix both in the same window.
   words; `NeonF_SpinBox` takes a typed number; `NeonF_KeyboardNav` works the whole kit without a mouse (`Tab`, Return, arrows).
 - **Sharp, readable text:** `NeonF_HostFit(Gadget)` draws one canvas unit to a pixel at any display scale, on Windows and
   Linux, and makes the kit's fonts for it (lines of 19 and 17 pixels, whole-pixel advances).
-- **Gallery & check:** `examples/FlutterGallery.pb` showcases all 6 screens of widgets, pickers, overlays, 42 icons,
+- **Input, pages, data:** `NeonF_HostEvent` / `NeonF_HostFrame` (right button, touch, dropped files, no lost keys), pointer
+  shapes, dragging, lists of a million rows, rows that size themselves, page transitions, selectable mixed-style text, charts.
+- **Gallery & check:** `examples/FlutterGallery.pb` showcases all 8 screens of widgets, pickers, overlays, 42 icons,
   frosted glass, HUD mirroring, pro widgets and coexistence with standard `GlUIChrome`. `python tools/flutter_ui_check.py`
   proves the shader, FBO pixels, all widgets, overlays, layout math, typography, spring physics, HUD mirroring, pad
   navigation and 60 Hz vs 240 Hz animation equivalence in an invisible window.

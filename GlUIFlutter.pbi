@@ -199,6 +199,28 @@ Structure nfDropdownState
   Hi.i                 ; the marked option (-1 = none)
   PtrX.f : PtrY.f
   Shown.b
+  Seen.b               ; its widget was drawn this frame
+EndStructure
+
+; A hot zone that the clip in force hides, all of it or a part: what the keyboard's focus needs to bring it into view.
+Structure nfHiddenZone
+  ID.i
+  Before.i             ; the visible hot zones registered before it
+  Partial.b            ; it has a visible part, registered as Before - 1 of them
+  X.f : Y.f : W.f : H.f
+  Key.s                ; the view it is in
+  Kind.i               ; 0 = scroll view (pixels), 1 = rows (*Top), 2 = reorder list (pixels)
+  ViewY.f : ViewH.f
+  Off.f : MaxOff.f
+  *Top.Integer
+  NewTop.i
+EndStructure
+
+Structure nfViewFrame
+  Key.s
+  Kind.i
+  Y.f : H.f
+  Off.f : MaxOff.f
 EndStructure
 
 Structure nfScissorRect
@@ -207,6 +229,7 @@ EndStructure
 
 Structure nfClipRect
   X.f : Y.f : W.f : H.f : R.f
+  OwnX.f : OwnY.f : OwnW.f : OwnH.f : OwnR.f      ; the shape it was begun with, before the clip around it cut it
   UsedStencil.b
 EndStructure
 
@@ -223,7 +246,26 @@ Global Dim nfScissorStack.nfScissorRect(31)
 Global nfScissorDepth.i = 0
 Global nfGlassTex.l = 0, nfGlassW.i = 0, nfGlassH.i = 0
 
+Global Dim nfHidden.nfHiddenZone(255), nfHiddenCount.i = 0
+Global Dim nfHiddenPrev.nfHiddenZone(255), nfHiddenPrevCount.i = 0
+Global Dim nfViewStack.nfViewFrame(7), nfViewDepth.i = 0
+Global nfFrameNo.i = 0
+Global nfPageHold.b = #False           ; a page on its way is drawn: nothing on it takes input
+; Who scrolls: the innermost view under the pointer, found while a frame is drawn and used by the next one.
+Global nfScrollNow.s = "", nfScrollPrev.s = ""
+Global nfGlideKey.s = "", nfGlideDY.f = 0.0, nfGlideOn.b = #False
+Global NewMap nfGlideRest.f()
+; The right button was pressed this frame: NeonF_HostFrame sets it, or the host after Neon_ChromeBeginFrame.
+Global NeonF_RightClicked.b = #False
+; Where the row NeonF_ListNext or NeonF_TableNext gave last is, for a program that draws it itself.
+Global NeonF_RowX.f, NeonF_RowY.f, NeonF_RowW.f, NeonF_RowH.f
+
 Declare.b nfNavBlocksMouse()
+Declare nfHostFlush()
+Declare nfViewFlush()
+Declare nfResetHost()
+Declare nfResetView()
+Declare nfEditMenuOpen(ID.i, HasText.b, HasSelection.b, Secret.b, ReadOnly.b)
 Declare nfOverlayFlushNav()
 Declare nfResetEdit()
 Declare nfResetNav()
@@ -251,7 +293,8 @@ Global nfDialogBlockLast.b = #False
 Global nfListInside.b = #False
 Global nfListID.i = 0
 Global nfListX.f, nfListY.f, nfListW.f, nfListH.f, nfListRowH.f
-Global nfListRow.i = 0, nfListTop.i = 0
+Global nfListRow.i = 0, nfListTop.f = 0.0, nfListWant.i = 0
+Global nfListLazy.i = -1, nfListGiven.i = -1       ; rows declared by NeonF_ListRows, the row given last
 Global *nfListTopPtr.Integer = 0
 Global NewMap nfListCount.i()
 
@@ -667,6 +710,20 @@ Procedure.s nfFragmentSource()
                   "    if (uExtra.x > 0.5) uv.x = 1.0 - uv.x;" + #LF$ +
                   "    if (uExtra.y > 0.5) uv.y = 1.0 - uv.y;" + #LF$ +
                   "    outCol = texture(uTex, clamp(uv, 0.0, 1.0));" + #LF$ +
+                  "  } else if (uMode == 11) {" + #LF$ +
+                  "    float cm = cos(uExtra.y), sm = sin(uExtra.y);" + #LF$ +
+                  "    vec2 q = vec2(cm * vLocal.x + sm * vLocal.y, abs(-sm * vLocal.x + cm * vLocal.y));" + #LF$ +
+                  "    float len = length(vLocal);" + #LF$ +
+                  "    float d = max(len - uHalfSize.x, uExtra.x - len);" + #LF$ +
+                  "    if (uExtra.z < 3.1415) d = max(d, q.y * cos(uExtra.z) - q.x * sin(uExtra.z) + uExtra.w);" + #LF$ +
+                  "    float aa = max(fwidth(d), 0.5);" + #LF$ +
+                  "    outCol = vec4(uColorA.rgb, uColorA.a * (1.0 - smoothstep(-aa, aa, d)));" + #LF$ +
+                  "  } else if (uMode == 12) {" + #LF$ +
+                  "    float t = clamp((vLocal.x / max(uHalfSize.x, 0.001) + 1.0) * 0.5, 0.0, 1.0);" + #LF$ +
+                  "    float edge = mix(uExtra.x, uExtra.y, t);" + #LF$ +
+                  "    float d = max(min(edge, uExtra.z) - vLocal.y, vLocal.y - max(edge, uExtra.z));" + #LF$ +
+                  "    float aa = max(fwidth(d), 0.5);" + #LF$ +
+                  "    outCol = vec4(uColorA.rgb, uColorA.a * (1.0 - smoothstep(-aa, aa, d)));" + #LF$ +
                   "  }" + #LF$ +
                   "  FragColor = vec4(outCol.rgb, outCol.a * clipMask);" + #LF$ +
                   "}" + #LF$
@@ -801,9 +858,16 @@ Procedure NeonF_Reset()
   nfListInside = #False
   ClearMap(nfListCount())
   nfResetEdit()
+  nfDrop\Selected = 0 : nfDrop\Seen = #False
+  nfHiddenCount = 0 : nfHiddenPrevCount = 0 : nfViewDepth = 0 : nfPageHold = #False
+  nfScrollNow = "" : nfScrollPrev = "" : nfGlideKey = "" : nfGlideDY = 0.0 : nfGlideOn = #False : ClearMap(nfGlideRest())
+  NeonF_RightClicked = #False
+  nfListLazy = -1
   nfResetNav()
   nfResetExtra()
   nfResetPro()
+  nfResetHost()
+  nfResetView()
 EndProcedure
 
 ; Submit a single SDF quad in canvas coordinates (Y down, Scaled against Util_BaseWidth/Height).
@@ -1030,6 +1094,8 @@ Procedure NeonF_ClipRoundBegin(X.f, Y.f, W.f, H.f, Radius.f)
   nfClipStack(nfClipDepth)\W = cw
   nfClipStack(nfClipDepth)\H = ch
   nfClipStack(nfClipDepth)\R = rad
+  nfClipStack(nfClipDepth)\OwnX = X : nfClipStack(nfClipDepth)\OwnY = Y
+  nfClipStack(nfClipDepth)\OwnW = W : nfClipStack(nfClipDepth)\OwnH = H : nfClipStack(nfClipDepth)\OwnR = rad
   nfClipStack(nfClipDepth)\UsedStencil = useSt
   nfClipDepth + 1
 
@@ -1038,6 +1104,7 @@ Procedure NeonF_ClipRoundBegin(X.f, Y.f, W.f, H.f, Radius.f)
   If useSt
     If nfClipDepth = 1
       glEnable_(#GL_STENCIL_TEST)
+      glStencilMask_($FF)                      ; a mask of 0 would keep the clear out too
       glClearStencil_(0)
       glClear_(#GL_STENCIL_BUFFER_BIT)
     EndIf
@@ -1059,9 +1126,10 @@ Procedure NeonF_ClipRoundEnd()
   If nfClipDepth <= 0 : ProcedureReturn : EndIf
   Protected top.i = nfClipDepth - 1
   Protected useSt.b = nfClipStack(top)\UsedStencil
-  Protected ox.f = nfClipStack(top)\X, oy.f = nfClipStack(top)\Y
-  Protected ow.f = nfClipStack(top)\W, oh.f = nfClipStack(top)\H
-  Protected orad.f = nfClipStack(top)\R
+  ; the very shape that was raised is lowered: another one would leave its corners raised
+  Protected ox.f = nfClipStack(top)\OwnX, oy.f = nfClipStack(top)\OwnY
+  Protected ow.f = nfClipStack(top)\OwnW, oh.f = nfClipStack(top)\OwnH
+  Protected orad.f = nfClipStack(top)\OwnR
 
   If useSt
     glColorMask_(#GL_FALSE, #GL_FALSE, #GL_FALSE, #GL_FALSE)
@@ -1453,15 +1521,109 @@ EndProcedure
 ; OVERLAY BLOCKING (Dropdown popups & modal dialogs)
 ; ----------------------------------------------------------------------------
 Procedure.b NeonF_OverlayBlocksMouse()
+  If nfPageHold : ProcedureReturn #True : EndIf
   If Neon_MenuBlocksMouse() : ProcedureReturn #True : EndIf
   If nfDialogOpen : ProcedureReturn #False : EndIf  ; inside active modal dialog, widgets are interactive
   If nfDialogBlockLast Or nfDropBlockLast Or nfNavBlocksMouse() Or nfProBlocksMouse() : ProcedureReturn #True : EndIf
   ProcedureReturn #False
 EndProcedure
 
+; Is the pointer there, and is that place shown: a clip hides what is outside it from the pointer too.
+Procedure.b nfInClip()
+  Protected p.i
+  If nfScissorDepth <= 0 : ProcedureReturn #True : EndIf
+  p = nfScissorDepth - 1 : If p > 31 : p = 31 : EndIf
+  ProcedureReturn Neon_Hit(nfScissorStack(p)\X, nfScissorStack(p)\Y, nfScissorStack(p)\W, nfScissorStack(p)\H)
+EndProcedure
+
+Procedure.b nfHit(x.f, y.f, w.f, h.f)
+  ProcedureReturn Bool(Neon_Hit(x, y, w, h) And nfInClip())
+EndProcedure
+
 Procedure.b nfCanHit(x.f, y.f, w.f, h.f)
   If NeonF_OverlayBlocksMouse() : ProcedureReturn #False : EndIf
-  ProcedureReturn Neon_Hit(x, y, w, h)
+  ProcedureReturn nfHit(x, y, w, h)
+EndProcedure
+
+; A hot zone of a widget: the part of it the clip in force shows. What is hidden is remembered for the keyboard.
+Procedure nfHide(x.f, y.f, w.f, h.f, ID.i, Partial.b)
+  Protected *H.nfHiddenZone, *V.nfViewFrame
+  If nfViewDepth <= 0 Or nfViewDepth > 8 Or nfHiddenCount > 255 : ProcedureReturn : EndIf
+  *V = @nfViewStack(nfViewDepth - 1)
+  *H = @nfHidden(nfHiddenCount) : nfHiddenCount + 1
+  *H\ID = ID : *H\Before = Neon_HotCount : *H\Partial = Partial
+  *H\X = x : *H\Y = y : *H\W = w : *H\H = h
+  *H\Key = *V\Key : *H\Kind = *V\Kind : *H\ViewY = *V\Y : *H\ViewH = *V\H : *H\Off = *V\Off : *H\MaxOff = *V\MaxOff
+  *H\Top = 0
+EndProcedure
+
+; The row before or after the visible ones of a list, table or tree.
+Procedure nfHideRow(x.f, y.f, w.f, h.f, ID.i, Key.s, *Top.Integer, NewTop.i)
+  Protected *H.nfHiddenZone
+  If nfHiddenCount > 255 Or Not *Top : ProcedureReturn : EndIf
+  *H = @nfHidden(nfHiddenCount) : nfHiddenCount + 1
+  *H\ID = ID : *H\Before = Neon_HotCount : *H\Partial = #False
+  *H\X = x : *H\Y = y : *H\W = w : *H\H = h
+  *H\Key = Key : *H\Kind = 1 : *H\Top = *Top : *H\NewTop = NewTop
+EndProcedure
+
+Procedure nfZone(x.f, y.f, w.f, h.f, ID.i)
+  Protected p.i, x1.f, y1.f, x2.f, y2.f
+  If nfScissorDepth <= 0 : Neon_HotZone(x, y, w, h, ID) : ProcedureReturn : EndIf
+  p = nfScissorDepth - 1 : If p > 31 : p = 31 : EndIf
+  x1 = nfMax(x, nfScissorStack(p)\X) : x2 = nfMin(x + w, nfScissorStack(p)\X + nfScissorStack(p)\W)
+  y1 = nfMax(y, nfScissorStack(p)\Y) : y2 = nfMin(y + h, nfScissorStack(p)\Y + nfScissorStack(p)\H)
+  If x2 - x1 < 1.0 Or y2 - y1 < 1.0
+    nfHide(x, y, w, h, ID, #False)
+  Else
+    Neon_HotZone(x1, y1, x2 - x1, y2 - y1, ID)
+    If y2 - y1 < h - 1.0 : nfHide(x, y, w, h, ID, #True) : EndIf
+  EndIf
+EndProcedure
+
+; ----------------------------------------------------------------------------
+; WHO SCROLLS, AND HOW FAR
+; ----------------------------------------------------------------------------
+; Every view that can scroll says so when it ends, and the innermost ends first.
+Procedure nfScrollSeen(Key.s, x.f, y.f, w.f, h.f, Can.b)
+  If nfScrollNow = "" And Can And nfCanHit(x, y, w, h) : nfScrollNow = Key : EndIf
+EndProcedure
+
+Procedure.b nfScrollMine(Key.s)
+  ProcedureReturn Bool(nfScrollPrev = "" Or nfScrollPrev = Key)
+EndProcedure
+
+; Pixels a finger, or the glide after it, moves this view by: down is positive.
+Procedure.f nfGlideTake(Key.s)
+  Protected d.f
+  If Not nfGlideOn : ProcedureReturn 0.0 : EndIf
+  If nfGlideKey = "" And nfScrollPrev = Key : nfGlideKey = Key : EndIf
+  If nfGlideKey <> Key : ProcedureReturn 0.0 : EndIf
+  d = nfGlideDY : nfGlideDY = 0.0
+  ProcedureReturn d
+EndProcedure
+
+; The same in whole rows, up the list; what is left over waits.
+Procedure.i nfGlideRows(Key.s, RowH.f)
+  Protected d.f = nfGlideTake(Key), rows.i
+  If d = 0.0 Or RowH <= 0.0 : ProcedureReturn 0 : EndIf
+  d + nfGlideRest(Key)
+  rows = Int(d / RowH)
+  nfGlideRest(Key) = d - rows * RowH
+  ProcedureReturn -rows
+EndProcedure
+
+; Where the first row is drawn while Top moves from one row to another. A dragged scroll bar is followed at once.
+Procedure.f nfSmoothTop(Key.s, Top.i)
+  Protected id.s = "nftop:" + Key
+  If FindMapElement(Neon_Animation(), id)
+    If nfDragScrollID Or Abs(Neon_Animation() - Top) < 0.01
+      Neon_Animation() = Top
+    ElseIf Neon_Animation() < Top - 12 : Neon_Animation() = Top - 12
+    ElseIf Neon_Animation() > Top + 12 : Neon_Animation() = Top + 12
+    EndIf
+  EndIf
+  ProcedureReturn Neon_Animate(id, Top, 24.0, Top)
 EndProcedure
 
 XIncludeFile #PB_Compiler_FilePath + "GlUIFlutterEdit.pbi"
@@ -1562,7 +1724,7 @@ Procedure.b NeonF_Button(X.f, Y.f, W.f, H.f, Label.s, Style.i = #NEONF_BTN_FILLE
   Protected hotKey.i = Neon_HotKey(20, X, Y)
   Protected over.b = Bool(Enabled And nfCanHit(X, Y, W, H))
   If Enabled And Not NeonF_OverlayBlocksMouse()
-    Neon_HotZone(X, Y, W, H, hotKey)
+    nfZone(X, Y, W, H, hotKey)
   EndIf
 
   Protected keyStr.s = "nfbtn:" + Str(hotKey)
@@ -1681,7 +1843,7 @@ Procedure.b NeonF_FAB(X.f, Y.f, Size.f, Icon.i, Label.s = "", Enabled.b = #True)
   Protected hotKey.i = Neon_HotKey(21, X, Y)
   Protected over.b = Bool(Enabled And nfCanHit(X, Y, w, h))
   If Enabled And Not NeonF_OverlayBlocksMouse()
-    Neon_HotZone(X, Y, w, h, hotKey)
+    nfZone(X, Y, w, h, hotKey)
   EndIf
   Protected keyStr.s = "nffab:" + Str(hotKey)
   Protected hover.f = Neon_Animate(keyStr, Bool(over), 18.0, 0.0)
@@ -1725,7 +1887,7 @@ Procedure.b NeonF_IconButton(X.f, Y.f, Size.f, Icon.i, Selected.b = #False, Styl
   Protected hotKey.i = Neon_HotKey(22, X, Y)
   Protected over.b = Bool(Enabled And nfCanHit(X, Y, Size, Size))
   If Enabled And Not NeonF_OverlayBlocksMouse()
-    Neon_HotZone(X, Y, Size, Size, hotKey)
+    nfZone(X, Y, Size, Size, hotKey)
   EndIf
   Protected keyStr.s = "nfib:" + Str(hotKey)
   Protected hover.f = Neon_Animate(keyStr, Bool(over), 18.0, 0.0)
@@ -1788,7 +1950,7 @@ Procedure.b NeonF_Switch(ID.i, X.f, Y.f, *State.Integer, Label.s = "", Enabled.b
   Protected hotKey.i = Neon_HotKey(23, ID, 0)
   Protected over.b = Bool(Enabled And nfCanHit(X, Y, hitW, trackH))
   If Enabled And Not NeonF_OverlayBlocksMouse()
-    Neon_HotZone(X, Y, hitW, trackH, hotKey)
+    nfZone(X, Y, hitW, trackH, hotKey)
   EndIf
 
   Protected changed.b = #False
@@ -1856,7 +2018,7 @@ Procedure.b NeonF_Checkbox(ID.i, X.f, Y.f, *State.Integer, Label.s = "", Enabled
   Protected hotKey.i = Neon_HotKey(24, ID, 0)
   Protected over.b = Bool(Enabled And nfCanHit(X, Y, hitW, rowH))
   If Enabled And Not NeonF_OverlayBlocksMouse()
-    Neon_HotZone(X, Y, hitW, rowH, hotKey)
+    nfZone(X, Y, hitW, rowH, hotKey)
   EndIf
 
   Protected changed.b = #False
@@ -1909,7 +2071,7 @@ Procedure.b NeonF_Radio(ID.i, X.f, Y.f, Value.i, *Selected.Integer, Label.s = ""
   Protected hotKey.i = Neon_HotKey(25, ID, Value)
   Protected over.b = Bool(Enabled And nfCanHit(X, Y, hitW, rowH))
   If Enabled And Not NeonF_OverlayBlocksMouse()
-    Neon_HotZone(X, Y, hitW, rowH, hotKey)
+    nfZone(X, Y, hitW, rowH, hotKey)
   EndIf
 
   Protected changed.b = #False
@@ -1963,7 +2125,7 @@ Procedure.b NeonF_Slider(ID.i, X.f, Y.f, W.f, H.f, *Value.Float, MinVal.f = 0.0,
   Protected hotKey.i = Neon_HotKey(26, ID, 0)
   Protected over.b = Bool(Enabled And nfCanHit(X, Y + labelH, W, nfMax(H - labelH, Neon_S(24.0))))
   If Enabled And Not NeonF_OverlayBlocksMouse()
-    Neon_HotZone(X, Y + labelH, W, nfMax(H - labelH, Neon_S(24.0)), hotKey)
+    nfZone(X, Y + labelH, W, nfMax(H - labelH, Neon_S(24.0)), hotKey)
   EndIf
 
   Protected changed.b = #False
@@ -2059,8 +2221,8 @@ Procedure.b NeonF_Chip(ID.i, X.f, Y.f, Label.s, Selected.b = #False, Closable.b 
 
   Protected hotKey.i = Neon_HotKey(27, ID, 0)
   If Enabled And Not NeonF_OverlayBlocksMouse()
-    Neon_HotZone(X, Y, w, h, hotKey)
-    If Closable : Neon_HotZone(closeX, closeY, closeS, closeS, Neon_HotKey(28, ID, 1)) : EndIf
+    nfZone(X, Y, w, h, hotKey)
+    If Closable : nfZone(closeX, closeY, closeS, closeS, Neon_HotKey(28, ID, 1)) : EndIf
   EndIf
 
   Protected keyStr.s = "nfch:" + Str(ID)
@@ -2143,7 +2305,7 @@ Procedure.i NeonF_Segmented(ID.i, X.f, Y.f, W.f, H.f, Options.s, Selected.i, Ena
     hotKey = Neon_HotKey(29, ID, i)
     over = Bool(Enabled And nfCanHit(sx, Y, segW, H))
     If Enabled And Not NeonF_OverlayBlocksMouse()
-      Neon_HotZone(sx, Y, segW, H, hotKey)
+      nfZone(sx, Y, segW, H, hotKey)
     EndIf
     If over And Neon_MouseClicked : result = i : EndIf
 
@@ -2244,9 +2406,9 @@ Procedure.b NeonF_TextField(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = ""
   Protected key.s = Str(ID), mask.s = ""
   Protected *S.nfEditState = nfEditFor(ID, *Text, *CaretPos)
   Protected blocked.b = nfEditBlocked(ID)
-  Protected over.b = Bool(Enabled And Not blocked And Neon_Hit(X, Y, W, H))
+  Protected over.b = Bool(Enabled And Not blocked And nfHit(X, Y, W, H))
   Protected zone.i = Neon_HotKey(9, ID, 0)       ; tag 9: Neon_ChromeBeginNav turns ACTIVATE into Return on it
-  If Enabled And Not blocked : Neon_HotZone(X, Y, W, H, zone) : EndIf
+  If Enabled And Not blocked : nfZone(X, Y, W, H, zone) : EndIf
 
   If ObscureText
     mask = Chr($2022)
@@ -2360,7 +2522,7 @@ Procedure.i NeonF_TabBar(ID.i, X.f, Y.f, W.f, H.f, Labels.s, Active.i, Style.i =
     lbl = StringField(Labels, i + 1, "|")
     hotKey = Neon_HotKey(30, ID, i)
     over = nfCanHit(tx, Y, tabW, H)
-    If Not NeonF_OverlayBlocksMouse() : Neon_HotZone(tx, Y, tabW, H, hotKey) : EndIf
+    If Not NeonF_OverlayBlocksMouse() : nfZone(tx, Y, tabW, H, hotKey) : EndIf
     If over And Neon_MouseClicked : result = i : EndIf
 
     Protected hv.f = Neon_Animate("nftabh:" + Str(hotKey), Bool(over), 18.0, 0.0)
@@ -2412,7 +2574,7 @@ Procedure.b NeonF_ScrollBarV(ID.i, X.f, Y.f, W.f, H.f, Total.i, Visible.i, *Top.
   Protected over.b = nfCanHit(X, Y, W, H)
   Protected onThumb.b = nfCanHit(X, thumbY, W, thumbH)
   If Not NeonF_OverlayBlocksMouse()
-    Neon_HotZone(X, thumbY, W, thumbH, Neon_HotKey(31, ID, 0))
+    nfZone(X, thumbY, W, thumbH, Neon_HotKey(31, ID, 0))
   EndIf
 
   If Neon_MouseClicked And over
@@ -2475,7 +2637,7 @@ Procedure.b NeonF_ScrollBarH(ID.i, X.f, Y.f, W.f, H.f, Total.i, Visible.i, *Left
   Protected over.b = nfCanHit(X, Y, W, H)
   Protected onThumb.b = nfCanHit(thumbX, Y, thumbW, H)
   If Not NeonF_OverlayBlocksMouse()
-    Neon_HotZone(thumbX, Y, thumbW, H, Neon_HotKey(32, ID, 0))
+    nfZone(thumbX, Y, thumbW, H, Neon_HotKey(32, ID, 0))
   EndIf
 
   If Neon_MouseClicked And over
@@ -2525,17 +2687,20 @@ Procedure NeonF_ListBegin(ID.i, X.f, Y.f, W.f, H.f, RowH.f, *Top.Integer, CardSt
   Protected maxTop.i = total - visible
   If maxTop < 0 : maxTop = 0 : EndIf
 
-  If Neon_Wheel <> 0 And nfCanHit(X, Y, W, H)
+  Protected key.s = "list" + Str(ID)
+  If Neon_Wheel <> 0 And nfScrollMine(key) And nfCanHit(X, Y, W, H)
     *Top\i - Neon_Wheel * 3
     Neon_Wheel = 0
   EndIf
+  *Top\i + nfGlideRows(key, nfListRowH)
+  nfListLazy = -1 : nfListGiven = -1 : nfListWant = *Top\i
   If Neon_NavPage <> 0 And nfCanHit(X, Y, W, H)
     *Top\i + Neon_NavPage * visible
     Neon_NavPage = 0
   EndIf
   If *Top\i > maxTop : *Top\i = maxTop : EndIf
   If *Top\i < 0 : *Top\i = 0 : EndIf
-  nfListTop = *Top\i
+  nfListTop = nfSmoothTop(key, *Top\i)
 
   NeonF_Card(X, Y, W, H, "", CardStyle, 1.5, Neon_S(NeonF_Theme\RadiusMedium))
   nfScissorPush(X + pad, Y + pad, W - Neon_S(14.0) - pad, innerH)
@@ -2551,6 +2716,11 @@ Procedure.b NeonF_ListItem(Label.s, Subtitle.s = "", Selected.b = #False, Badge.
   Protected innerY.f = nfListY + pad
   Protected innerH.f = nfListH - pad * 2.0
   Protected rowY.f = innerY + (idx - nfListTop) * nfListRowH
+  Protected visRows.i = nfMax(Int(innerH / nfListRowH), 1), firstRow.i = *nfListTopPtr\i
+  If nfListLazy < 0 And (idx = firstRow - 1 Or idx = firstRow + visRows)
+    nfHideRow(nfListX + pad, rowY, nfListW - pad * 2.0 - Neon_S(12.0), nfListRowH, Neon_HotKey(33, nfListID, idx),
+              "list" + Str(nfListID), *nfListTopPtr, firstRow + Bool(idx > firstRow) * 2 - 1)
+  EndIf
   If rowY + nfListRowH <= innerY Or rowY >= innerY + innerH
     ProcedureReturn #False
   EndIf
@@ -2561,8 +2731,8 @@ Procedure.b NeonF_ListItem(Label.s, Subtitle.s = "", Selected.b = #False, Badge.
                           Neon_MY >= innerY And Neon_MY < innerY + innerH)
   Protected rowKey.i = Neon_HotKey(33, nfListID, idx)
   Protected hover.f = Neon_Animate("nfli:" + Str(rowKey), Bool(over), 20.0, 0.0)
-  If rowY >= innerY And rowY + nfListRowH <= innerY + innerH And Not NeonF_OverlayBlocksMouse()
-    Neon_HotZone(rowX, rowY, rowW, nfListRowH, rowKey)
+  If idx >= firstRow And idx < firstRow + visRows And Not NeonF_OverlayBlocksMouse()
+    nfZone(rowX, rowY, rowW, nfListRowH, rowKey)
   EndIf
 
   Protected rad.f = Neon_S(*T\RadiusSmall)
@@ -2608,12 +2778,56 @@ EndProcedure
 Procedure NeonF_ListEnd()
   If Not nfListInside : ProcedureReturn : EndIf
   nfScissorPop()
+  If nfListLazy >= 0 : nfListRow = nfListLazy : nfListLazy = -1 : EndIf
   nfListCount(Str(nfListID)) = nfListRow
   Protected pad.f = Neon_S(6.0)
   Protected visible.i = nfMax(Int((nfListH - pad * 2.0) / nfListRowH), 1)
   NeonF_ScrollBarV(nfListID + 800000, nfListX + nfListW - Neon_S(12.0), nfListY + pad,
                    Neon_S(10.0), nfListH - pad * 2.0, nfListRow, visible, *nfListTopPtr)
+  nfScrollSeen("list" + Str(nfListID), nfListX, nfListY, nfListW, nfListH, Bool(nfListRow > visible))
   nfListInside = #False
+EndProcedure
+
+; A list too long to walk through: say how many rows there are, then ask which ones to draw.
+;   NeonF_ListBegin(...) : NeonF_ListRows(Count)
+;   While NeonF_ListNext(@Row) : NeonF_ListItem(Name(Row)) : Wend
+;   NeonF_ListEnd()
+Procedure NeonF_ListRows(Count.i)
+  If Not nfListInside Or Not *nfListTopPtr : ProcedureReturn : EndIf
+  Protected vis.i = nfMax(Int((nfListH - Neon_S(12.0)) / nfListRowH), 1), maxTop.i = Count - vis
+  If Count < 0 : Count = 0 : EndIf
+  If maxTop < 0 : maxTop = 0 : EndIf
+  nfListLazy = Count : nfListGiven = -1
+  *nfListTopPtr\i = nfListWant                       ; ListBegin knew only the last frame's length
+  If *nfListTopPtr\i > maxTop : *nfListTopPtr\i = maxTop : EndIf
+  If *nfListTopPtr\i < 0 : *nfListTopPtr\i = 0 : EndIf
+  If nfListCount(Str(nfListID)) = 0 : Neon_Animation("nftop:list" + Str(nfListID)) = *nfListTopPtr\i : EndIf      ; new: it starts there
+  nfListTop = nfSmoothTop("list" + Str(nfListID), *nfListTopPtr\i)
+EndProcedure
+
+Procedure.b NeonF_ListNext(*Row.Integer)
+  If Not nfListInside Or nfListLazy < 0 Or Not *Row : ProcedureReturn #False : EndIf
+  Protected pad.f = Neon_S(6.0), innerY.f = nfListY + pad, innerH.f = nfListH - pad * 2.0
+  Protected rowX.f = nfListX + pad, rowW.f = nfListW - pad * 2.0 - Neon_S(12.0), key.s = "list" + Str(nfListID)
+  Protected first.i = *nfListTopPtr\i, vis.i = nfMax(Int(innerH / nfListRowH), 1)
+  If nfListGiven < 0
+    nfListRow = Int(nfListTop) : If nfListRow < 0 : nfListRow = 0 : EndIf
+    If first > 0
+      nfHideRow(rowX, innerY - nfListRowH, rowW, nfListRowH, Neon_HotKey(33, nfListID, first - 1), key, *nfListTopPtr, first - 1)
+    EndIf
+  ElseIf nfListRow = nfListGiven
+    nfListRow + 1                                    ; the program drew the row itself
+  EndIf
+  NeonF_RowY = innerY + (nfListRow - nfListTop) * nfListRowH
+  If nfListRow >= nfListLazy Or NeonF_RowY >= innerY + innerH
+    If first + vis < nfListLazy
+      nfHideRow(rowX, innerY + vis * nfListRowH, rowW, nfListRowH, Neon_HotKey(33, nfListID, first + vis), key, *nfListTopPtr, first + 1)
+    EndIf
+    ProcedureReturn #False
+  EndIf
+  nfListGiven = nfListRow : *Row\i = nfListRow
+  NeonF_RowX = rowX : NeonF_RowW = rowW : NeonF_RowH = nfListRowH
+  ProcedureReturn #True
 EndProcedure
 
 ; ----------------------------------------------------------------------------
@@ -2628,10 +2842,10 @@ Procedure.b NeonF_Dropdown(ID.i, X.f, Y.f, W.f, H.f, Options.s, *Selected.Intege
   If *Selected\i < 0 : *Selected\i = 0 : ElseIf *Selected\i >= count : *Selected\i = count - 1 : EndIf
 
   Protected isOpen.b = Bool(nfDrop\Open And nfDrop\ID = ID)
-  Protected over.b = Bool(Enabled And (Neon_Hit(X, Y, W, H) And (Not NeonF_OverlayBlocksMouse() Or isOpen)))
+  Protected over.b = Bool(Enabled And (nfHit(X, Y, W, H) And (Not NeonF_OverlayBlocksMouse() Or isOpen)))
   Protected hotKey.i = Neon_HotKey(34, ID, 0)
   If Enabled And (Not NeonF_OverlayBlocksMouse() Or isOpen)
-    Neon_HotZone(X, Y, W, H, hotKey)
+    nfZone(X, Y, W, H, hotKey)
   EndIf
 
   If over And Neon_MouseClicked
@@ -2647,6 +2861,7 @@ Procedure.b NeonF_Dropdown(ID.i, X.f, Y.f, W.f, H.f, Options.s, *Selected.Intege
 
   ; Keep geometry fresh while open so NeonF_OverlayEnd draws the popup in the right place
   If isOpen
+    nfDrop\Seen = #True
     nfDrop\X = X : nfDrop\Y = Y : nfDrop\W = W : nfDrop\H = H
     nfDrop\Options = Options : nfDrop\Selected = *Selected
   EndIf
@@ -2698,8 +2913,10 @@ EndProcedure
 ; ----------------------------------------------------------------------------
 ; MODAL DIALOG (Scrim + ExtraLarge-radius elevated card)
 ; ----------------------------------------------------------------------------
-Procedure.b NeonF_DialogBegin(ID.i, Title.s, W.f = 420.0, H.f = 240.0, Subtitle.s = "")
+Procedure.b NeonF_DialogBegin(ID.i, Title.s, W.f = -1.0, H.f = -1.0, Subtitle.s = "")
   nfEnsureTheme()
+  If W < 0.0 : W = Neon_S(420.0) : EndIf
+  If H < 0.0 : H = Neon_S(240.0) : EndIf
   Protected *T.NeonFTheme = @NeonF_Theme
   Protected openAnim.f = Neon_Animate("nfdlg:" + Str(ID), 1.0, 18.0, 0.0)
   Protected scale.f = nfLerp(0.94, 1.0, openAnim)
@@ -2742,6 +2959,8 @@ EndProcedure
 Procedure nfDropFlush()
   Protected *T.NeonFTheme = @NeonF_Theme
   nfDropBlockLast = #False
+  If nfDrop\Open And Not nfDrop\Seen : nfDrop\Open = #False : nfDrop\Selected = 0 : EndIf      ; its widget is gone
+  nfDrop\Seen = #False
   If nfDrop\Open
     Protected count.i = CountString(nfDrop\Options, "|") + 1
     Protected rowH.f = Neon_S(34.0)
@@ -2818,7 +3037,7 @@ Procedure nfDropFlush()
       overRow = Neon_Hit(popX + pad, ry, popW - pad * 2.0, rowH)
       If overRow And moved : nfDrop\Hi = idx : EndIf
       isSel = Bool(nfDrop\Selected And nfDrop\Selected\i = idx)
-      Neon_HotZone(popX + pad, ry, popW - pad * 2.0, rowH, Neon_HotKey(35, nfDrop\ID, idx))
+      nfZone(popX + pad, ry, popW - pad * 2.0, rowH, Neon_HotKey(35, nfDrop\ID, idx))
 
       If isSel
         NeonF_RoundRect(popX + pad, ry + Neon_S(1.0), popW - pad * 2.0, rowH - Neon_S(2.0), Neon_S(*T\RadiusSmall),
@@ -2853,17 +3072,27 @@ EndProcedure
 Procedure NeonF_OverlayEnd()
   nfEnsureTheme()
   If nfScissorDepth > 0 : nfScissorDepth = 0 : Neon_ScissorClear() : EndIf   ; a clip begun and never ended goes with its frame
+  nfPageHold = #False : nfViewDepth = 0
   nfClockTicked = #False
   nfDialogBlockLast = nfDialogBlock
   nfDialogBlock = #False
   nfDropFlush()
   nfOverlayFlushNav()
   nfOverlayFlushPro()
+  nfViewFlush()
+  nfHostFlush()
   nfFrameEndExtra()
-  nfNavWant = #False : NeonF_KeyShift = #False
+  nfNavWant = #False : NeonF_KeyShift = #False : NeonF_RightClicked = #False
+  nfScrollPrev = nfScrollNow : nfScrollNow = ""
+  Protected i.i
+  For i = 0 To nfHiddenCount - 1 : CopyStructure(@nfHidden(i), @nfHiddenPrev(i), nfHiddenZone) : Next
+  nfHiddenPrevCount = nfHiddenCount : nfHiddenCount = 0
+  nfFrameNo + 1
 EndProcedure
 
 ; Auto-include navigation, overlay, picker, data, layout and pro sub-modules
 XIncludeFile #PB_Compiler_FilePath + "GlUIFlutterNav.pbi"
 XIncludeFile #PB_Compiler_FilePath + "GlUIFlutterExtra.pbi"
 XIncludeFile #PB_Compiler_FilePath + "GlUIFlutterPro.pbi"
+XIncludeFile #PB_Compiler_FilePath + "GlUIFlutterHost.pbi"
+XIncludeFile #PB_Compiler_FilePath + "GlUIFlutterView.pbi"

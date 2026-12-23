@@ -34,11 +34,11 @@ Global nfMirrorDepth.i = 0
 
 Global nfTreeInside.b = #False, nfTreeID.i = 0
 Global nfTreeX.f, nfTreeY.f, nfTreeW.f, nfTreeH.f, nfTreeRowH.f
-Global nfTreeRow.i = 0, nfTreeTop.i = 0
+Global nfTreeRow.i = 0, nfTreeTop.f = 0.0
 Global *nfTreeTopPtr.Integer = 0
 Global NewMap nfTreeCount.i()
 
-Global nfDragSplitID.i = 0
+Global nfDragSplitID.i = 0, nfDragSplitVert.i = 0
 
 Global nfReoInside.b = #False, nfReoID.i = 0
 Global nfReoX.f, nfReoY.f, nfReoW.f, nfReoH.f, nfReoRowH.f, nfReoCount.i = 0
@@ -331,7 +331,11 @@ Procedure NeonF_ScrollViewBegin(ID.i, X.f, Y.f, W.f, H.f, ContentH.f, *ScrollY.F
   Protected target.f = *ScrollY\f
   If FindMapElement(Neon_Animation(), key) : target = Neon_Animation() : EndIf
 
-  If Neon_Wheel <> 0 And nfCanHit(X, Y, W, H) And maxScr > 0.0
+  Protected scrollKey.s = "view" + Str(ID), drag.f = nfGlideTake(scrollKey)
+  If drag <> 0.0
+    target = *ScrollY\f - drag : Neon_Animation("nfsv:" + Str(ID)) = nfClamp(target, 0.0, maxScr)
+  EndIf
+  If Neon_Wheel <> 0 And nfScrollMine(scrollKey) And nfCanHit(X, Y, W, H) And maxScr > 0.0
     target - Neon_Wheel * Neon_S(48.0)
     Neon_Wheel = 0
   EndIf
@@ -354,6 +358,12 @@ Procedure NeonF_ScrollViewBegin(ID.i, X.f, Y.f, W.f, H.f, ContentH.f, *ScrollY.F
   nfSvStack(nfSvDepth)\ScrollYPtr = *ScrollY
   nfSvStack(nfSvDepth)\OffsetY = curY
   nfSvDepth + 1
+  If nfViewDepth < 8
+    nfViewStack(nfViewDepth)\Key = Str(ID) : nfViewStack(nfViewDepth)\Kind = 0
+    nfViewStack(nfViewDepth)\Y = Y : nfViewStack(nfViewDepth)\H = H
+    nfViewStack(nfViewDepth)\Off = curY : nfViewStack(nfViewDepth)\MaxOff = maxScr
+  EndIf
+  nfViewDepth + 1
 
   If DrawSurface
     NeonF_RoundRect(X, Y, W, H, rad, *T\SurfaceLowR, *T\SurfaceLowG, *T\SurfaceLowB, 1.0)
@@ -372,7 +382,7 @@ EndProcedure
 
 Procedure NeonF_ScrollViewEnd()
   If nfSvDepth <= 0 : ProcedureReturn : EndIf
-  nfSvDepth - 1
+  nfSvDepth - 1 : If nfViewDepth > 0 : nfViewDepth - 1 : EndIf
   Protected *S.nfScrollViewFrame = @nfSvStack(nfSvDepth)
   If *S\UsedRoundClip
     NeonF_ClipRoundEnd()
@@ -392,6 +402,7 @@ Procedure NeonF_ScrollViewEnd()
       Neon_Animation("nfsv:" + Str(*S\ID)) = *S\ScrollYPtr\f
     EndIf
   EndIf
+  nfScrollSeen("view" + Str(*S\ID), *S\X, *S\Y, *S\W, *S\H, Bool(*S\ContentH > *S\H + 0.5))
 EndProcedure
 
 ; ----------------------------------------------------------------------------
@@ -444,7 +455,7 @@ Procedure.b NeonF_SwitchTile(ID.i, X.f, Y.f, W.f, H.f, Title.s, *State.Integer, 
   Protected hotKey.i = Neon_HotKey(62, ID, 0)
   Protected over.b = Bool(Enabled And nfCanHit(X, Y, W, H))
   If Enabled And Not NeonF_OverlayBlocksMouse()
-    Neon_HotZone(X, Y, W, H, hotKey)
+    nfZone(X, Y, W, H, hotKey)
   EndIf
 
   Protected keyStr.s = "nfswt:" + Str(ID)
@@ -661,10 +672,12 @@ Procedure NeonF_TreeBegin(ID.i, X.f, Y.f, W.f, H.f, RowH.f, *Top.Integer, CardSt
   Protected total.i = nfTreeCount(Str(ID))
   Protected maxTop.i = total - vis : If maxTop < 0 : maxTop = 0 : EndIf
 
-  If Neon_Wheel <> 0 And nfCanHit(X, Y, W, H) : *Top\i - Neon_Wheel * 3 : Neon_Wheel = 0 : EndIf
+  Protected scrollKey.s = "tree" + Str(ID)
+  If Neon_Wheel <> 0 And nfScrollMine(scrollKey) And nfCanHit(X, Y, W, H) : *Top\i - Neon_Wheel * 3 : Neon_Wheel = 0 : EndIf
+  *Top\i + nfGlideRows(scrollKey, nfTreeRowH)
   If *Top\i > maxTop : *Top\i = maxTop : EndIf
   If *Top\i < 0 : *Top\i = 0 : EndIf
-  nfTreeTop = *Top\i
+  nfTreeTop = nfSmoothTop(scrollKey, *Top\i)
 
   NeonF_Card(X, Y, W, H, "", CardStyle, 1.5, Neon_S(NeonF_Theme\RadiusMedium))
   nfScissorPush(X + pad, Y + pad, W - Neon_S(14.0) - pad, innerH)
@@ -676,6 +689,11 @@ Procedure.b NeonF_TreeNode(Label.s, Depth.i, HasChildren.b, *Expanded.Integer = 
   Protected idx.i = nfTreeRow : nfTreeRow + 1
   Protected pad.f = Neon_S(6.0), innerY.f = nfTreeY + pad, innerH.f = nfTreeH - pad * 2.0
   Protected ry.f = innerY + (idx - nfTreeTop) * nfTreeRowH
+  Protected vis.i = nfMax(Int(innerH / nfTreeRowH), 1), firstRow.i = *nfTreeTopPtr\i
+  If idx = firstRow - 1 Or idx = firstRow + vis
+    nfHideRow(nfTreeX + pad, ry, nfTreeW - pad * 2.0 - Neon_S(12.0), nfTreeRowH, Neon_HotKey(53, nfTreeID, idx), "tree" + Str(nfTreeID),
+              *nfTreeTopPtr, firstRow + Bool(idx > firstRow) * 2 - 1)
+  EndIf
   If ry + nfTreeRowH <= innerY Or ry >= innerY + innerH : ProcedureReturn #False : EndIf
 
   Protected rx.f = nfTreeX + pad, rw.f = nfTreeW - pad * 2.0 - Neon_S(12.0)
@@ -683,7 +701,7 @@ Procedure.b NeonF_TreeNode(Label.s, Depth.i, HasChildren.b, *Expanded.Integer = 
   Protected chevX.f = rx + Neon_S(6.0) + indent, chevS.f = Neon_S(18.0)
   Protected overChev.b = Bool(HasChildren And *Expanded And nfCanHit(chevX, ry + (nfTreeRowH - chevS) * 0.5, chevS, chevS))
   Protected overRow.b = Bool(nfCanHit(rx, ry, rw, nfTreeRowH) And Neon_MY >= innerY And Neon_MY < innerY + innerH And Not overChev)
-  If Not NeonF_OverlayBlocksMouse() : Neon_HotZone(rx, ry, rw, nfTreeRowH, Neon_HotKey(53, nfTreeID, idx)) : EndIf
+  If idx >= firstRow And idx < firstRow + vis And Not NeonF_OverlayBlocksMouse() : nfZone(rx, ry, rw, nfTreeRowH, Neon_HotKey(53, nfTreeID, idx)) : EndIf
 
   If overChev And Neon_MouseClicked
     If *Expanded\i : *Expanded\i = 0 : Else : *Expanded\i = 1 : EndIf
@@ -735,6 +753,7 @@ Procedure NeonF_TreeEnd()
   Protected pad.f = Neon_S(6.0), vis.i = nfMax(Int((nfTreeH - pad * 2.0) / nfTreeRowH), 1)
   NeonF_ScrollBarV(nfTreeID + 680000, nfTreeX + nfTreeW - Neon_S(12.0), nfTreeY + pad,
                    Neon_S(10.0), nfTreeH - pad * 2.0, nfTreeRow, vis, *nfTreeTopPtr)
+  nfScrollSeen("tree" + Str(nfTreeID), nfTreeX, nfTreeY, nfTreeW, nfTreeH, Bool(nfTreeRow > vis))
   nfTreeInside = #False
 EndProcedure
 
@@ -758,7 +777,7 @@ Procedure.b NeonF_SplitView(ID.i, X.f, Y.f, W.f, H.f, *Ratio.Float, Vertical.b =
   EndIf
 
   Protected over.b = nfCanHit(bx, by, bw, bh)
-  If Not NeonF_OverlayBlocksMouse() : Neon_HotZone(bx, by, bw, bh, Neon_HotKey(54, ID, 0)) : EndIf
+  If Not NeonF_OverlayBlocksMouse() : nfZone(bx, by, bw, bh, Neon_HotKey(54, ID, Bool(Vertical))) : EndIf
   If over And Neon_NavOn                 ; by key or pad: the arrows move the bar
     Protected navStep.f = 0.0
     Select Neon_KeyCode
@@ -767,7 +786,7 @@ Procedure.b NeonF_SplitView(ID.i, X.f, Y.f, W.f, H.f, *Ratio.Float, Vertical.b =
     EndSelect
     If navStep <> 0.0 : *Ratio\f = nfClamp(*Ratio\f + navStep, MinRatio, MaxRatio) : changed = #True : Neon_KeyCode = 0 : EndIf
   ElseIf over And Neon_MouseClicked
-    nfDragSplitID = ID
+    nfDragSplitID = ID : nfDragSplitVert = Bool(Vertical)
   EndIf
   If Not Neon_MouseDown And nfDragSplitID = ID : nfDragSplitID = 0 : EndIf
 
@@ -833,7 +852,8 @@ Procedure NeonF_ReorderBegin(ID.i, X.f, Y.f, W.f, H.f, RowH.f, Count.i)
     EndIf
   EndIf
 
-  If Neon_Wheel <> 0 And nfReoBar And nfCanHit(X, Y, W, H)
+  nfReoOffset - nfGlideTake("reorder" + key)
+  If Neon_Wheel <> 0 And nfReoBar And nfScrollMine("reorder" + key) And nfCanHit(X, Y, W, H)
     nfReoOffset - Neon_Wheel * nfReoRowH : Neon_Wheel = 0
   EndIf
   If nfReoDragID = ID And Neon_MouseDown
@@ -853,6 +873,12 @@ Procedure NeonF_ReorderBegin(ID.i, X.f, Y.f, W.f, H.f, RowH.f, Count.i)
   nfReoOffset = nfClamp(nfReoOffset, 0.0, maxScr)
   nfReoScroll(key) = nfReoOffset
   nfScissorPush(X, Y + Neon_S(2.0), W, H - Neon_S(4.0))
+  If nfViewDepth < 8
+    nfViewStack(nfViewDepth)\Key = key : nfViewStack(nfViewDepth)\Kind = 2
+    nfViewStack(nfViewDepth)\Y = Y : nfViewStack(nfViewDepth)\H = H
+    nfViewStack(nfViewDepth)\Off = nfReoOffset : nfViewStack(nfViewDepth)\MaxOff = maxScr
+  EndIf
+  nfViewDepth + 1
 EndProcedure
 
 Procedure.b NeonF_ReorderItem(Index.i, Label.s, Subtitle.s = "", *FromIdx.Integer = 0, *ToIdx.Integer = 0)
@@ -865,7 +891,7 @@ Procedure.b NeonF_ReorderItem(Index.i, Label.s, Subtitle.s = "", *FromIdx.Intege
   Protected visible.b = Bool(ry + nfReoRowH > nfReoY And ry < nfReoY + nfReoH)
   Protected reordered.b = #False, zone.i = Neon_HotKey(59, nfReoID, Index), newOff.f
 
-  If visible And Not NeonF_OverlayBlocksMouse() : Neon_HotZone(rx, ry, rw, nfReoRowH, zone) : EndIf
+  If Not NeonF_OverlayBlocksMouse() : nfZone(rx, ry, rw, nfReoRowH, zone) : EndIf
   If visible And nfCanHit(rx, ry, rw, nfReoRowH) And Neon_MouseClicked And Neon_MY >= nfReoY And Neon_MY < nfReoY + nfReoH
     If Neon_NavOn
       If Neon_NavID = zone
@@ -934,7 +960,7 @@ EndProcedure
 
 Procedure NeonF_ReorderEnd()
   If Not nfReoInside : ProcedureReturn : EndIf
-  nfScissorPop()
+  nfScissorPop() : If nfViewDepth > 0 : nfViewDepth - 1 : EndIf
   If nfReoDragID = nfReoID And nfReoDragIdx >= 0 And Neon_MouseDown
     Protected *T.NeonFTheme = @NeonF_Theme
     Protected pad.f = Neon_S(6.0), rx.f = nfReoX + pad, rw.f = nfReoW - pad * 2.0
@@ -956,6 +982,7 @@ Procedure NeonF_ReorderEnd()
       nfReoScroll(Str(nfReoID)) = topPx
     EndIf
   EndIf
+  nfScrollSeen("reorder" + Str(nfReoID), nfReoX, nfReoY, nfReoW, nfReoH, nfReoBar)
   nfReoInside = #False
 EndProcedure
 
@@ -971,7 +998,7 @@ Procedure.b NeonF_DismissibleRow(ID.i, X.f, Y.f, W.f, H.f, Label.s, Subtitle.s =
 
   ; By a key or a pad: a press shows the action, a second one (or Delete) does it, leaving the row hides it
   Protected over.b = nfCanHit(X, Y, W, H), rest.f = 0.0
-  If Not NeonF_OverlayBlocksMouse() : Neon_HotZone(X, Y, W, H, Neon_HotKey(60, ID, 0)) : EndIf
+  If Not NeonF_OverlayBlocksMouse() : nfZone(X, Y, W, H, Neon_HotKey(60, ID, 0)) : EndIf
   If nfDisShown And nfDisShownID = ID And Not (Neon_NavOn And over) : nfDisShown = #False : EndIf
   If Neon_NavOn And over
     If Neon_KeyCode = #PB_Shortcut_Delete And Neon_FocusID = 0
@@ -1068,7 +1095,7 @@ Procedure.b NeonF_RatingBar(ID.i, X.f, Y.f, StarSize.f, *Rating.Float, MaxStars.
     sx = X + i * (StarSize + gap)
     over = Bool(Enabled And nfCanHit(sx, Y, StarSize + gap * 0.5, StarSize))
     If Enabled And Not NeonF_OverlayBlocksMouse()
-      Neon_HotZone(sx, Y, StarSize, StarSize, Neon_HotKey(55, ID, i))
+      nfZone(sx, Y, StarSize, StarSize, Neon_HotKey(55, ID, i))
     EndIf
     If over
       Protected localFrac.f = (Neon_MX - sx) / nfMax(StarSize, 1.0)
@@ -1124,6 +1151,7 @@ Procedure.b NeonF_ComboBox(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Options.s, La
     isOpen = #True
   EndIf
   If isOpen
+    nfCombo\Seen = #True
     nfCombo\X = X : nfCombo\Y = Y : nfCombo\W = W : nfCombo\H = H
     nfCombo\Options = Options : nfCombo\Text = *Text
   EndIf
@@ -1141,6 +1169,8 @@ Procedure NeonF_FocusHalo(Radius.f = -1.0)
   NeonF_RoundBorder(Neon_NavX - Neon_S(3.0), Neon_NavY - Neon_S(3.0), Neon_NavW + Neon_S(6.0), Neon_NavH + Neon_S(6.0),
                     rad + Neon_S(3.0), Neon_S(2.2), *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 0.90)
 EndProcedure
+
+Declare NeonF_BeginNav(Action.i, Dt.f, KeyChar.i = 0)
 
 ; Call after Neon_ChromeBeginFrame (and after setting Neon_KeyCtrl): Tab and Shift+Tab move the focus, Return and
 ; Space press what has it, and it stays until the mouse is moved or pressed. A text input reached by Tab takes the
@@ -1163,14 +1193,15 @@ Procedure NeonF_KeyboardNav(Dt.f)
   EndIf
   If Not nfKbdOn : ProcedureReturn : EndIf
 
-  Neon_ChromeBeginNav(act, Dt, char)
+  NeonF_BeginNav(act, Dt, char)
   Neon_KeyCode = code : Neon_KeyCtrl = ctrl : Neon_Wheel = wheel : Neon_MouseReleased = released
 EndProcedure
 
 ; ----------------------------------------------------------------------------
 ; GROUP 3: FLUTTER FLEX ALIGNMENT & GRID LAYOUT HELPERS
 ; ----------------------------------------------------------------------------
-Procedure NeonF_LayoutFlexBegin(X.f, Y.f, W.f, H.f, TotalItems.i, Vertical.b = #False, Align.i = #NEONF_ALIGN_START, Gap.f = 8.0, Pad.f = 0.0, TotalFixed.f = 0.0)
+Procedure NeonF_LayoutFlexBegin(X.f, Y.f, W.f, H.f, TotalItems.i, Vertical.b = #False, Align.i = #NEONF_ALIGN_START, Gap.f = -1.0, Pad.f = 0.0, TotalFixed.f = 0.0)
+  If Gap < 0.0 : Gap = Neon_S(8.0) : EndIf
   Protected full.b = Bool(nfLayoutDepth >= 16)
   nfLayoutPush(3, X, Y, W, H, Gap, Gap, Pad)
   If full : ProcedureReturn : EndIf
@@ -1200,9 +1231,12 @@ Procedure NeonF_LayoutFlexBegin(X.f, Y.f, W.f, H.f, TotalItems.i, Vertical.b = #
 EndProcedure
 
 Procedure NeonF_LayoutExpanded(Weight.f, TotalWeight.f, *OutX.Float, *OutY.Float, *OutW.Float, *OutH.Float)
-  If nfLayoutDepth <= 0 Or TotalWeight <= 0.0 : ProcedureReturn : EndIf
+  If nfLayoutDepth <= 0 : ProcedureReturn : EndIf
   Protected *L.nfLayoutFrame = @nfLayoutStack(nfLayoutDepth - 1)
   If *L\Mode <> 3 : ProcedureReturn : EndIf
+  If *L\AutoKey <> "" : *L\AccN + 1 : *L\AccWeight + Weight : EndIf
+  If TotalWeight <= 0.0 : TotalWeight = nfMax(*L\Weight, Weight) : EndIf      ; an auto container knows it from the frame before
+  If TotalWeight <= 0.0 : ProcedureReturn : EndIf
   Protected share.f = *L\RemMain * (Weight / TotalWeight)
   If *OutX : *OutX\f = *L\CurX : EndIf
   If *OutY : *OutY\f = *L\CurY : EndIf
@@ -1217,7 +1251,9 @@ Procedure NeonF_LayoutExpanded(Weight.f, TotalWeight.f, *OutX.Float, *OutY.Float
   EndIf
 EndProcedure
 
-Procedure NeonF_LayoutGrid(X.f, Y.f, W.f, H.f, Columns.i, GapX.f = 10.0, GapY.f = 10.0, Pad.f = 0.0, RowH.f = 0.0)
+Procedure NeonF_LayoutGrid(X.f, Y.f, W.f, H.f, Columns.i, GapX.f = -1.0, GapY.f = -1.0, Pad.f = 0.0, RowH.f = 0.0)
+  If GapX < 0.0 : GapX = Neon_S(10.0) : EndIf
+  If GapY < 0.0 : GapY = Neon_S(10.0) : EndIf
   Protected full.b = Bool(nfLayoutDepth >= 16)
   If Columns < 1 : Columns = 1 : EndIf
   nfLayoutPush(4, X, Y, W, H, GapX, GapY, Pad)

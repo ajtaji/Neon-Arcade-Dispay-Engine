@@ -549,7 +549,7 @@ Call once a frame after `Neon_ChromeBeginFrame`, and after setting `Neon_KeyCtrl
 
 ### NeonF_HostFit
 
-Makes one canvas unit one pixel, on Windows and on Linux, and makes the kit's fonts for that size, so that text is sharp. Call it once after `OpenGLWindow` and `Neon_UseFaceSet`, and again at every `#PB_Event_SizeWindow` and `#PB_Event_MoveWindow`, in place of `GL_HandleResize`; the OpenGL context has to be current.
+Makes one canvas unit one pixel, on Windows and on Linux, and makes the kit's fonts for that size, so that text is sharp. When a program selects other faces later (`Neon_SetFaces`, `Neon_UseFaceSet`), the fonts are made again at the end of that frame: a font picker needs nothing more. Call it once after `OpenGLWindow` and `Neon_UseFaceSet`, and again at every `#PB_Event_SizeWindow` and `#PB_Event_MoveWindow`, in place of `GL_HandleResize`; the OpenGL context has to be current.
 
 - `NeonF_HostFit(Gadget)`: `Neon_UIScale` becomes the display's scale, and a bigger window shows more.
 - `NeonF_HostFit(Gadget, DesignW, DesignH)`: `Neon_UIScale` becomes what makes a layout of `DesignW` by `DesignH` fill the window, centred.

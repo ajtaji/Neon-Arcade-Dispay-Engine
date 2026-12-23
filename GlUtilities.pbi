@@ -245,8 +245,9 @@ Structure GLFont
 
   Block.i[#GLF_BLOCKS]
 
-  EastFont.i[3]     ; the faces for Han, Hangul and kana this one has not (Windows); -1 = there is none
-  EastShift.i[3]    ; and how much lower they stand to share its baseline
+  PointSize.i       ; as asked for: BaseSize may be set to 0 to have letters stand at their bare width
+  EastFont.i[4]     ; the faces for Han, Hangul, kana, Arabic and Hebrew this one has not (Windows); -1 = there is none
+  EastShift.i[4]    ; and how much lower they stand to share its baseline
 EndStructure
 
 ; --- Global State ---
@@ -1123,12 +1124,15 @@ EndProcedure
 ; Rasterise one codepoint into the atlas. This is the cache MISS path; it is
 ; allowed to be slow, and everything above exists so that it is rare.
 ; ----------------------------------------------------------------------------
+; The faces for the characters of China, Japan and Korea, and of Arabic and Hebrew, that a font lacks, on Windows (Linux
+; finds them itself). "" takes
+; the system's: for Han characters, which look different in each country, that of its language. A font asks once, for its
+; first such character; NeonF_HostFit makes its fonts again when one of these changes.
+Global GL_HanFace.s = "", GL_KanaFace.s = "", GL_HangulFace.s = "", GL_ArabicFace.s = ""
+
 CompilerIf #PB_Compiler_OS = #PB_OS_Windows
 ; Chinese, Japanese and Korean on Windows. A face such as Segoe UI has none of their characters, and GDI then lends it
 ; bitmaps made for the screens of long ago, without smooth edges. The system's own modern faces are taken in their place.
-; Han characters look different in Japan, China, Taiwan and Korea: the system's language decides, or GL_HanFace names a
-; face, set before the first text is drawn.
-Global GL_HanFace.s = ""
 
 Import "gdi32.lib"
   GLF_GlyphIndices(dc.i, *text, count.l, *out, flags.l) As "GetGlyphIndicesW"
@@ -1153,11 +1157,12 @@ Procedure.i GLF_FaceAscent(font.i)
   ProcedureReturn tm\tmAscent
 EndProcedure
 
-; Which of the three faces draws this character: 0 Han, 1 Hangul, 2 kana; -1 = the font itself
+; Which of the four faces draws this character: 0 Han, 1 Hangul, 2 kana, 3 Arabic and Hebrew; -1 = the font itself
 Procedure.i GLF_East(*f.GLFont, cp.i)
   Protected kind.i = -1, name.s, lang.i
-  If cp < $1100 Or cp > $FFFF Or *f\FixedAdvance > 0.0 : ProcedureReturn -1 : EndIf
-  If (cp <= $11FF) Or (cp >= $3130 And cp <= $318F) Or (cp >= $A960 And cp <= $A97F) Or (cp >= $AC00 And cp <= $D7FF) : kind = 1
+  If cp < $590 Or cp > $FFFF Or *f\FixedAdvance > 0.0 : ProcedureReturn -1 : EndIf
+  If cp <= $8FF Or (cp >= $FB1D And cp <= $FDFF) Or (cp >= $FE70 And cp <= $FEFE) : kind = 3
+  ElseIf (cp >= $1100 And cp <= $11FF) Or (cp >= $3130 And cp <= $318F) Or (cp >= $A960 And cp <= $A97F) Or (cp >= $AC00 And cp <= $D7FF) : kind = 1
   ElseIf (cp >= $3040 And cp <= $30FF) Or (cp >= $31F0 And cp <= $31FF) Or (cp >= $FF65 And cp <= $FF9F) : kind = 2
   ElseIf (cp >= $2E80 And cp <= $9FFF) Or (cp >= $F900 And cp <= $FAFF) Or (cp >= $FE30 And cp <= $FE4F) Or (cp >= $FF00 And cp <= $FFEF) : kind = 0
   EndIf
@@ -1165,8 +1170,9 @@ Procedure.i GLF_East(*f.GLFont, cp.i)
   If *f\EastFont[kind] = 0
     lang = GLF_UiLanguage() & $FFFF
     Select kind
-      Case 1 : name = "Malgun Gothic"
-      Case 2 : name = "Yu Gothic UI"
+      Case 1 : name = GL_HangulFace : If name = "" : name = "Malgun Gothic" : EndIf
+      Case 3 : name = GL_ArabicFace : If name = "" : name = "Segoe UI" : EndIf
+      Case 2 : name = GL_KanaFace : If name = "" : name = "Yu Gothic UI" : EndIf
       Default
         name = GL_HanFace
         If name = ""
@@ -1177,7 +1183,7 @@ Procedure.i GLF_East(*f.GLFont, cp.i)
           EndSelect
         EndIf
     EndSelect
-    *f\EastFont[kind] = LoadFont(#PB_Any, name, *f\BaseSize, *f\Style)
+    *f\EastFont[kind] = LoadFont(#PB_Any, name, *f\PointSize, *f\Style)
     If *f\EastFont[kind] = 0
       *f\EastFont[kind] = -1
     Else
@@ -1355,6 +1361,7 @@ Procedure.i CreateGLFont(FontName.s, Size.i, Style.i = 0)
   Protected *f.GLFont = AllocateStructure(GLFont)
   If *f = 0 : ProcedureReturn 0 : EndIf
   *f\BaseSize   = Size
+  *f\PointSize  = Size
   *f\FontName   = FontName
   *f\Style      = Style
   *f\PageBudget = #GLF_MAX_PAGES
@@ -1756,7 +1763,7 @@ Procedure FreeGLFont(*f.GLFont)
   Next
   If *f\PBFont : FreeFont(*f\PBFont) : *f\PBFont = 0 : EndIf
   Protected e.i
-  For e = 0 To 2 : If *f\EastFont[e] > 0 : FreeFont(*f\EastFont[e]) : EndIf : *f\EastFont[e] = 0 : Next
+  For e = 0 To 3 : If *f\EastFont[e] > 0 : FreeFont(*f\EastFont[e]) : EndIf : *f\EastFont[e] = 0 : Next
   FreeStructure(*f)
 EndProcedure
 

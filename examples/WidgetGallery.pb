@@ -49,7 +49,7 @@ XIncludeFile #PB_Compiler_FilePath + "../GlUI.pbi"
 XIncludeFile #PB_Compiler_FilePath + "../GlUIChrome.pbi"
 XIncludeFile #PB_Compiler_FilePath + "WidgetGalleryScreens.pbi"
 
-Global FontDir.s = #PB_Compiler_FilePath + "../assets/fonts/"
+Global FontDir.s = Neon_FontFolder("Lato-Regular.ttf", #PB_Compiler_FilePath + "../assets/fonts/")      ; beside the program first
 Global Gadget.i, Quit.b, FaceNote.s
 Global Dim ArcadeFonts.i(1)
 

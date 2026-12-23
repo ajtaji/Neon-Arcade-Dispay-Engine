@@ -27,7 +27,19 @@ Internal: `GLFontRegEntry`
 
 ### GL_HanFace
 
-The family name of the face that draws Han characters a font lacks, on Windows. `""` (at the start) takes the one of the system's language. Set it before the first text is drawn.
+The family name of the face that draws Han characters a font lacks, on Windows. `""` (at the start) takes the one of the system's language. A font looks for it at its first such character, so set it before that; with `NeonF_HostFit` the kit makes its fonts again when it changes.
+
+### GL_KanaFace
+
+The same for Japanese kana. `""` is Yu Gothic UI.
+
+### GL_HangulFace
+
+The same for Korean. `""` is Malgun Gothic.
+
+### GL_ArabicFace
+
+The same for Arabic and Hebrew. `""` is Segoe UI.
 
 ## Making fonts
 

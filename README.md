@@ -448,6 +448,8 @@ typefaces they are made from are now selected:
 - `Neon_UseFaceSet(Set [, FontDir])` picks one of the two documented sets: `#NEON_FACES_WINDOWS` ("Segoe UI",
   "Consolas", the default) or `#NEON_FACES_OPEN` ("Lato" from `Lato-Regular.ttf`, "JetBrains Mono" from
   `JetBrainsMono-Regular.ttf`, both SIL Open Font License 1.1, in `assets/fonts/`).
+- `Neon_UseFaceSet(#NEON_FACES_SYSTEM)` takes the interface font the user has set on the machine; `Neon_FaceList` lists the
+  installed faces for a font picker, `Neon_FontFolder` finds a font file shipped beside the program.
 - `Neon_ChromeFonts(Scale)` makes the five from the selection at the sizes of the hosting notes (UI 14, small
   12, bold 15, mono 13, italic 14 pixels, times Scale), snapped to the pixel, replacing the five it made before.
 

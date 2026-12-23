@@ -46,7 +46,7 @@ Macro U(Measure)
   Neon_S(Measure)
 EndMacro
 
-Global FontDir.s = #PB_Compiler_FilePath + "../assets/fonts/"
+Global FaceTxt.String, FaceCaret.i = 0, FaceNames.s = ""     ; the font picker: what is typed, and every face there is
 Global Gadget.i, Quit.b = #False
 Global ActiveScreen.i = 0
 Global DarkMode.i = 1
@@ -248,6 +248,20 @@ Procedure DrawControlsScreen(ox.f, oy.f)
   NeonF_RoundRect(ox + U(544), oy + U(462), U(58), U(32), U(10), *T\SecondaryContR, *T\SecondaryContG, *T\SecondaryContB)
   NeonF_RoundRect(ox + U(610), oy + U(462), U(58), U(32), U(10), *T\TertiaryR, *T\TertiaryG, *T\TertiaryB)
   NeonF_RoundRect(ox + U(676), oy + U(462), U(58), U(32), U(10), *T\SurfaceHighestR, *T\SurfaceHighestG, *T\SurfaceHighestB)
+
+  ; Any face of this machine, for the whole window at once: selecting it is all there is to it
+  If NeonF_ComboBox(207, ox + U(412), oy + U(520), U(276), U(46), @FaceTxt, FaceNames, "Font", "Type or pick a font", @FaceCaret)
+    If Neon_FaceInstalled(FaceTxt\s)
+      Neon_SetFaces(FaceTxt\s, Neon_FaceMono) : StatusMsg = "Font: " + FaceTxt\s
+    Else
+      StatusMsg = "There is no font '" + FaceTxt\s + "' here"
+    EndIf
+  EndIf
+  NeonF_NameNext("The system's own font")
+  If NeonF_IconButton(ox + U(696), oy + U(524), U(38), #NEONF_ICON_REFRESH, #False, #NEONF_BTN_TONAL)
+    Neon_UseFaceSet(#NEON_FACES_SYSTEM) : FaceTxt\s = Neon_FaceUI : FaceCaret = Len(FaceTxt\s) : StatusMsg = "Font: " + Neon_FaceUI
+  EndIf
+  NeonF_Tooltip("tt_font", ox + U(696), oy + U(524), U(38), U(38), "The system's own font")
 
   ; Right column
   NeonF_Card(ox + U(774), oy, U(376), U(586), "Sliders, Range & Progress", #NEONF_CARD_OUTLINED, 0.0, U(SliderRad))
@@ -667,13 +681,15 @@ GL_HostPrepare()
 Gadget = OpenGLWindow("Neon Arcade - Complete Flutter-Style UI Gallery", #FG_W, #FG_H,
                       #PB_Window_SystemMenu | #PB_Window_ScreenCentered | #PB_Window_SizeGadget | #PB_Window_MaximizeGadget)
 If Not Gadget : MessageRequester("FlutterGallery", "Could not open OpenGL window.") : End 1 : EndIf
-CompilerIf #PB_Compiler_OS = #PB_OS_Windows
-  Neon_UseFaceSet(#NEON_FACES_WINDOWS)               ; Segoe UI: made to be read small on this system
-CompilerElse
-  If Not Neon_UseFaceSet(#NEON_FACES_OPEN, FontDir)  ; Lato and JetBrains Mono, from the repository
-    MessageRequester("FlutterGallery", Neon_FaceError()) : End 1
-  EndIf
-CompilerEndIf
+; Lato travels with the engine: when its file is found it can be picked too. Then the user's own interface font is taken.
+Global ShippedDir.s = Neon_FontFolder("Lato-Regular.ttf", #PB_Compiler_FilePath + "../assets/fonts/")
+If ShippedDir <> "" : Neon_SetFaces("Lato", Neon_FaceMono, ShippedDir + "Lato-Regular.ttf") : EndIf
+Neon_UseFaceSet(#NEON_FACES_SYSTEM)
+NewList Faces.s()
+Neon_FaceList(Faces())
+ForEach Faces() : FaceNames + "|" + Faces() : Next
+FaceNames = Mid(FaceNames, 2)
+FaceTxt\s = Neon_FaceUI : FaceCaret = Len(FaceTxt\s)
 NeonF_HostFit(Gadget, #FG_W, #FG_H)
 NeonF_ThemeDark()
 NeonF_Init()

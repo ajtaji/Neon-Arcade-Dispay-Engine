@@ -1884,6 +1884,42 @@ AssertTrue(Bool(nfUiaLive = live8), "and every one that was made is given back (
 CompilerEndIf
 NeonF_Access(#False) : nfUiaAsked = #False : FreeMemory(px8)
 
+; ----------------------------------------------------------------------------
+; 12. FONTS THAT ARE NOT HARDCODED
+; ----------------------------------------------------------------------------
+NewList faces12.s()
+Define n12.i = Neon_FaceList(faces12()), mono12.i, was12.s, order12.b = #True, sys12.s = Neon_SystemFace()
+ForEach faces12() : If was12 <> "" And CompareMemoryString(@was12, @faces12(), #PB_String_NoCase) > 0 : order12 = #False : EndIf : was12 = faces12() : Next
+mono12 = Neon_FaceList(faces12(), #True)
+AssertTrue(Bool(n12 > 3 And mono12 > 0 And mono12 < n12 And order12), "The faces of the machine are listed in order, the monospaced ones by themselves (" + Str(n12) + ", " + Str(mono12) + ")")
+AssertTrue(Bool(sys12 <> "" And Neon_FaceInstalled(sys12) And Neon_FaceInstalled(LCase(sys12)) And Not Neon_FaceInstalled("No Such Face 12")), "The user's interface font is known, and there (" + sys12 + ")")
+AssertTrue(Bool(Neon_UseFaceSet(#NEON_FACES_SYSTEM) And Neon_FaceUI = sys12 And Neon_FaceMono <> ""), "The system set takes it (" + Neon_FaceMono + ")")
+AssertTrue(Bool(nbFaceOf("Cantarell 11") = "Cantarell" And nbFaceOf("Noto Sans Bold 10.5") = "Noto Sans" And nbFaceOf("Ubuntu, 11") = "Ubuntu" And nbFaceOf("Sans") = "Sans"), "GTK's way of writing a font is read")
+Define dir12.s = Neon_FontFolder("Lato-Regular.ttf", #PB_Compiler_FilePath + "../assets/fonts")
+AssertTrue(Bool(FileSize(dir12 + "Lato-Regular.ttf") > 0 And Neon_FontFolder("nothing.ttf") = ""), "A font file is found, one that is nowhere is not (" + dir12 + ")")
+Define was12f.i, lw12.f, area12.String, rows12.i
+FreshStart() : NeonF_HostFit(Gadget)
+Procedure Font12(*Txt.String) : NeonF_TextArea(901, 100, 100, 220, 200, *Txt, "") : FrameDone() : EndProcedure
+area12\s = "Some words that are broken where the box ends, wherever that is in this font." : FrameAt(5, 700) : Font12(@area12)
+was12f = *Neon_FontUI : lw12 = GetGLTextWidth(*Neon_FontUI, "Wide words")
+AssertTrue(Neon_SetFaces("Lato", "Consolas", dir12 + "Lato-Regular.ttf"), "Lato is taken from its file")
+FrameAt(5, 700) : Font12(@area12) : Define *type12.GLFont = nfTypeFonts(0)
+AssertTrue(Bool(*Neon_FontUI <> was12f And *Neon_FontUI\FontName = "Lato" And *type12\FontName = "Lato" And Neon_FaceInstalled("Lato")), "Selecting a face changes every font of the window by itself")
+AssertTrue(Bool(Abs(GetGLTextWidth(*Neon_FontUI, "Wide words") - lw12) > 0.5 And nfEdits("901")\LineCount = 0), "and lines are broken again for it")
+was12f = *Neon_FontUI : FrameAt(5, 700) : Font12(@area12) : AssertTrue(Bool(*Neon_FontUI = was12f And nfEdits("901")\LineCount > 1), "once, not in every frame")
+CompilerIf #PB_Compiler_OS = #PB_OS_Windows
+  Define *k12.GLFont, *g12.GLGlyph, size12.i
+  *g12 = GLF_Glyph(*Neon_FontUI, $D55C) : *k12 = *Neon_FontUI : size12 = *g12\Height
+  AssertTrue(Bool(*k12\EastFont[1] > 0 And size12 >= *k12\LineHeight * 0.8 And size12 <= *k12\LineHeight * 1.7), "A Korean character is as large as the letters around it (" + Str(size12) + " beside " + StrF(*k12\LineHeight, 0) + ")")
+  Define beh12.f = GetGLTextWidth(*Neon_FontUI, Chr($FE91)), segoe12.i = CreateGLFont("Segoe UI", *k12\PointSize)
+  GLF_Glyph(*Neon_FontUI, $5D0)
+  AssertTrue(Bool(*k12\EastFont[3] > 0 And Abs(beh12 - GetGLTextWidth(segoe12, Chr($FE91))) < 2.0), "Arabic a font has not is lent with joined letters, not far apart (" + StrF(beh12, 1) + " and " + StrF(GetGLTextWidth(segoe12, Chr($FE91)), 1) + ")")
+  FreeGLFont(segoe12) : GL_HangulFace = "Gulim" : If Not Neon_FaceInstalled("Gulim") : GL_HangulFace = "Batang" : EndIf
+  FrameAt(5, 700) : Font12(@area12)
+  AssertTrue(Bool(*Neon_FontUI <> *k12), "Another face for it is taken up as well") : GL_HangulFace = ""
+CompilerEndIf
+Neon_UseFaceSet(#NEON_FACES_WINDOWS)
+
 FreeMemory(*px7)
 SetClipboardText(ClipWas)
 

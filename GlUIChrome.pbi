@@ -410,12 +410,18 @@ EndProcedure
 ;       the selection is left as it was - asked for a name it does not
 ;       have, the system hands back some other face without a word.
 ;   Neon_UseFaceSet(Set [, FontDir])
-;       One of the two sets the engine documents:
+;       One of three sets:
 ;         #NEON_FACES_WINDOWS  "Segoe UI" and "Consolas" (the default);
 ;         #NEON_FACES_OPEN     "Lato" (Lato-Regular.ttf) and "JetBrains
 ;                              Mono" (JetBrainsMono-Regular.ttf), both SIL
 ;                              Open Font License 1.1, from FontDir - the
-;                              engine's assets/fonts/ folder.
+;                              engine's assets/fonts/ folder; without it
+;                              they are looked for beside the program
+;                              (Neon_FontFolder).
+;         #NEON_FACES_SYSTEM   the interface font the user of this machine
+;                              has set, and a monospaced one of the system.
+;   Neon_FaceList(Faces()) / Neon_FaceInstalled(Name)
+;       The faces there are, for a program that lets its user choose.
 ;   Neon_ChromeFonts(Scale)
 ;       Make *Neon_FontUI, Small, Bold, Mono and Italic from the selection,
 ;       snapped to the pixel, replacing (and freeing) the five it made last
@@ -430,6 +436,7 @@ XIncludeFile #PB_Compiler_FilePath + "GlBidi.pbi"
 
 #NEON_FACES_WINDOWS = 0
 #NEON_FACES_OPEN    = 1
+#NEON_FACES_SYSTEM  = 2
 
 Global Neon_FaceUI.s   = "Segoe UI"
 Global Neon_FaceMono.s = "Consolas"
@@ -438,6 +445,123 @@ Global Dim Neon_FacesMade.i(4)             ; the five Neon_ChromeFonts made last
 
 Procedure.s Neon_FaceError()
   ProcedureReturn Neon_FaceErr
+EndProcedure
+
+; The faces of this machine, read once: name -> 1 when all its letters are equally wide
+Global NewMap nbFaces.b(), nbFacesRead.b = #False
+
+CompilerIf #PB_Compiler_OS = #PB_OS_Windows
+Procedure.i nbFaceSeen(*lf, *tm, kind.l, lParam.i)
+  Protected name.s = PeekS(*lf + 28)
+  ; not the ones written sideways, and not signs in place of letters
+  If name <> "" And Left(name, 1) <> "@" And PeekA(*lf + 23) <> 2 : nbFaces(name) = Bool((PeekA(*lf + 27) & 3) = 1) : EndIf
+  ProcedureReturn 1
+EndProcedure
+CompilerElse
+ImportC ""
+  nbGtkSettings() As "gtk_settings_get_default"
+  nbGObjectGet(*object, name.p-utf8, *value) As "g_object_get_property"
+  nbGValueInit(*value, type.i) As "g_value_init"
+  nbGValueString(*value) As "g_value_get_string"
+  nbGValueUnset(*value) As "g_value_unset"
+EndImport
+CompilerEndIf
+
+Procedure nbFacesFind()
+  If nbFacesRead : ProcedureReturn : EndIf
+  nbFacesRead = #True
+  CompilerIf #PB_Compiler_OS = #PB_OS_Windows
+    Protected dc.i = GetDC_(0), lf.LOGFONT
+    lf\lfCharSet = 1                                   ; of every script
+    If dc : EnumFontFamiliesEx_(dc, @lf, @nbFaceSeen(), 0, 0) : ReleaseDC_(0, dc) : EndIf
+  CompilerElse
+    Protected run.i, pass.i, name.s, ask.s = ":"
+    For pass = 0 To 1                                  ; all of them, then the monospaced ones
+      run = RunProgram("fc-list", ask + " --format " + Chr(34) + "%{family[0]}\n" + Chr(34), "", #PB_Program_Open | #PB_Program_Read)
+      If run
+        While ProgramRunning(run) Or AvailableProgramOutput(run)
+          If AvailableProgramOutput(run) = 0 : Delay(1) : Continue : EndIf
+          name = ReadProgramString(run) : If name <> "" : nbFaces(name) = pass : EndIf
+        Wend
+        CloseProgram(run)
+      EndIf
+      ask = ":spacing=100"
+    Next
+  CompilerEndIf
+EndProcedure
+
+; The family in a font's description as GTK writes it: "Noto Sans Bold 11", "Cantarell, 11"
+Procedure.s nbFaceOf(Description.s)
+  Protected s.s = Trim(ReplaceString(Description, ",", " ")), last.s, n.i
+  Repeat
+    n = CountString(s, " ") + 1 : If n < 2 : Break : EndIf
+    last = LCase(StringField(s, n, " "))
+    If last <> "" And ValF(last) <= 0.0
+      Select last
+        Case "regular", "normal", "book", "medium", "bold", "semi-bold", "semibold", "light", "thin", "heavy", "black", "italic", "oblique", "condensed"
+        Default : Break
+      EndSelect
+    EndIf
+    s = Trim(Left(s, Len(s) - Len(last)))
+  ForEver
+  ProcedureReturn s
+EndProcedure
+
+; The names of the faces that are installed, sorted; only monospaced ones when asked. Returns how many. Read from the system
+; once; a face Neon_SetFaces has registered from a file is among them.
+Procedure.i Neon_FaceList(List Faces.s(), MonoOnly.b = #False)
+  ClearList(Faces()) : nbFacesFind()
+  ForEach nbFaces()
+    If nbFaces() Or Not MonoOnly : AddElement(Faces()) : Faces() = MapKey(nbFaces()) : EndIf
+  Next
+  SortList(Faces(), #PB_Sort_Ascending | #PB_Sort_NoCase)
+  ProcedureReturn ListSize(Faces())
+EndProcedure
+
+; Is there a face of this name? The system puts another in the place of one it has not, without a word.
+Procedure.b Neon_FaceInstalled(Name.s)
+  nbFacesFind()
+  If FindMapElement(nbFaces(), Name) : ProcedureReturn #True : EndIf
+  ForEach nbFaces() : If LCase(MapKey(nbFaces())) = LCase(Name) : ProcedureReturn #True : EndIf : Next
+  ProcedureReturn #False
+EndProcedure
+
+; The font the user has set for the text of windows; "" when the system does not say.
+Procedure.s Neon_SystemFace()
+  Protected face.s = ""
+  CompilerIf #PB_Compiler_OS = #PB_OS_Windows
+    Protected *m = AllocateMemory(504)                 ; NONCLIENTMETRICS; its message font's name is at 408 + 28
+    If *m
+      PokeL(*m, 504)
+      If SystemParametersInfo_($29, 504, *m, 0) : face = PeekS(*m + 436) : EndIf
+      FreeMemory(*m)
+    EndIf
+  CompilerElse
+    Protected *set = nbGtkSettings(), *text, Dim value.q(2)
+    If *set
+      nbGValueInit(@value(0), 64)                      ; G_TYPE_STRING
+      nbGObjectGet(*set, "gtk-font-name", @value(0))
+      *text = nbGValueString(@value(0)) : If *text : face = nbFaceOf(PeekS(*text, -1, #PB_UTF8)) : EndIf
+      nbGValueUnset(@value(0))
+    EndIf
+  CompilerEndIf
+  ProcedureReturn face
+EndProcedure
+
+; The folder a font file is in: beside the program, or in fonts/ or assets/fonts/ there or up to two folders above; then
+; Fallback. "" when it is in none of them.
+Procedure.s Neon_FontFolder(File.s, Fallback.s = "")
+  Protected base.s = GetPathPart(ProgramFilename()), i.i, up.i, dir.s
+  For up = 0 To 2
+    For i = 1 To 3
+      dir = base + StringField("|fonts/|assets/fonts/", i, "|")
+      If FileSize(dir + File) > 0 : ProcedureReturn dir : EndIf
+    Next
+    base + "../"
+  Next
+  If Fallback <> "" And Right(Fallback, 1) <> "/" And Right(Fallback, 1) <> "\" : Fallback + "/" : EndIf
+  If Fallback <> "" And FileSize(Fallback + File) > 0 : ProcedureReturn Fallback : EndIf
+  ProcedureReturn ""
 EndProcedure
 
 Procedure.b Neon_SetFaces(UIFace.s, MonoFace.s, UIFile.s = "", MonoFile.s = "")
@@ -451,6 +575,8 @@ Procedure.b Neon_SetFaces(UIFace.s, MonoFace.s, UIFile.s = "", MonoFile.s = "")
   If MonoFile <> "" And RegisterFontFile(MonoFile) = 0
     Neon_FaceErr = "the font file " + MonoFile + " could not be registered (missing, or not a font)" : ProcedureReturn #False
   EndIf
+  If UIFile <> "" : nbFacesFind() : nbFaces(UIFace) = #False : EndIf
+  If MonoFile <> "" : nbFacesFind() : nbFaces(MonoFace) = #True : EndIf
   Neon_FaceUI = UIFace
   Neon_FaceMono = MonoFace
   ProcedureReturn #True
@@ -459,7 +585,17 @@ EndProcedure
 Procedure.b Neon_UseFaceSet(Set.i, FontDir.s = "")
   If Set = #NEON_FACES_WINDOWS
     ProcedureReturn Neon_SetFaces("Segoe UI", "Consolas")
+  ElseIf Set = #NEON_FACES_SYSTEM
+    Protected face.s = Neon_SystemFace(), mono.s = "Monospace"         ; on Linux the name the system gives its choice to
+    CompilerIf #PB_Compiler_OS = #PB_OS_Windows
+      If face = "" : face = "Segoe UI" : EndIf
+      mono = "Consolas" : If Not Neon_FaceInstalled(mono) : mono = "Courier New" : EndIf
+    CompilerElse
+      If face = "" : face = "Sans" : EndIf
+    CompilerEndIf
+    ProcedureReturn Neon_SetFaces(face, mono)
   ElseIf Set = #NEON_FACES_OPEN
+    If FontDir = "" : FontDir = Neon_FontFolder("Lato-Regular.ttf") : EndIf
     If FontDir <> "" And Right(FontDir, 1) <> "/" And Right(FontDir, 1) <> "\" : FontDir + "/" : EndIf
     ProcedureReturn Neon_SetFaces("Lato", "JetBrains Mono", FontDir + "Lato-Regular.ttf", FontDir + "JetBrainsMono-Regular.ttf")
   EndIf

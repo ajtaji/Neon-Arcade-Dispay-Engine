@@ -140,6 +140,7 @@ EndProcedure
 
 ; The five fonts every widget draws with (*Neon_FontUI, Small, Bold, Mono, Italic), at sizes one can read, from the
 ; typefaces selected with Neon_UseFaceSet / Neon_SetFaces. Fonts the program made itself are not freed.
+Declare nfFontsNew()
 Procedure.b NeonF_ChromeFonts(Scale.f = 1.0)
   If Scale <= 0.0 : Scale = 1.0 : EndIf
   Protected Dim made.i(4), Dim lines.f(4), Dim kinds.i(4), i.i
@@ -157,19 +158,29 @@ Procedure.b NeonF_ChromeFonts(Scale.f = 1.0)
   *Neon_FontUI = made(0) : *Neon_FontSmall = made(1) : *Neon_FontBold = made(2)
   *Neon_FontMono = made(3) : *Neon_FontItalic = made(4)
   For i = 0 To 4 : nfChromeMade(i) = made(i) : Next
+  nfFontsNew()                                 ; a new font may stand where an old one stood
   ProcedureReturn #True
 EndProcedure
 
 ; Making ten fonts takes some hundredths of a second, too long for every step of a window's edge being dragged: the
 ; first are made at once, later ones by NeonF_OverlayEnd when the size has rested for a moment.
+; What the fonts are made from: a program that selects other faces has them made again at the end of the frame
+Global nfHostFaces.s = ""
+Procedure.s nfFacesNow()
+  ProcedureReturn Neon_FaceUI + "|" + Neon_FaceMono + "|" + GL_HanFace + "|" + GL_KanaFace + "|" + GL_HangulFace + "|" + GL_ArabicFace
+EndProcedure
+
 Procedure.b nfHostFonts()
+  nfHostFaces = nfFacesNow()
   If Not NeonF_ChromeFonts(nfHostWant) Or Not NeonF_FontsInit(nfHostWant) : ProcedureReturn #False : EndIf
   nfHostScale = nfHostWant
   ProcedureReturn #True
 EndProcedure
 
 Procedure nfHostSettle()
-  If nfHostScale <= 0.0 Or Abs(nfHostWant - nfHostScale) < 0.005 : ProcedureReturn : EndIf
+  If nfHostScale <= 0.0 : ProcedureReturn : EndIf
+  If nfFacesNow() <> nfHostFaces : Neon_AnimationActive = #True : nfHostFonts() : ProcedureReturn : EndIf
+  If Abs(nfHostWant - nfHostScale) < 0.005 : ProcedureReturn : EndIf
   Neon_AnimationActive = #True                      ; a program that draws only when asked to draws on until it is done
   If ElapsedMilliseconds() - nfHostMs >= 120 : nfHostFonts() : EndIf
 EndProcedure

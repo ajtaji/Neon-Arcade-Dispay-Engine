@@ -124,6 +124,12 @@ Procedure nfResetView()
   nfRichDragID = 0 : nfChartOpen = #False : nfTipOn = #False
 EndProcedure
 
+; Lines broken for the fonts of before are broken again
+Procedure nfFontsNew()
+  ForEach nfEdits() : nfEdits()\LineCount = 0 : Next
+  ForEach nfRich() : nfRich()\LineCount = 0 : Next
+EndProcedure
+
 ; ----------------------------------------------------------------------------
 ; SIZES FROM CONTENT
 ; ----------------------------------------------------------------------------

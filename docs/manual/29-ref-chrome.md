@@ -6,7 +6,7 @@ The application kit (chapter 12 is the guide). Sizes given as numbers here are l
 
 | Constant | Value | Meaning |
 |---|---|---|
-| `#NEON_FACES_WINDOWS`, `#NEON_FACES_OPEN` | 0, 1 | the two typeface sets of `Neon_UseFaceSet` |
+| `#NEON_FACES_WINDOWS`, `#NEON_FACES_OPEN`, `#NEON_FACES_SYSTEM` | 0, 1, 2 | the three typeface sets of `Neon_UseFaceSet` |
 | `#NEON_MAXHOT` | 512 | the most hot zones a frame records (more are not recorded) |
 | `#NEON_MENU_MAXROOTS` | 32 | the most names a menu bar holds (more are not shown) |
 | `#NEON_MENU_ROWH`, `#NEON_MENU_SEPH`, `#NEON_MENU_PADX`, `#NEON_MENU_GAPX`, `#NEON_MENU_ARROWH` | 24, 9, 14, 46, 16 | a menu row's height, a separator's, the side padding, the gap before a shortcut, an arrow strip's height (the menu code uses the same numbers directly) |
@@ -72,7 +72,23 @@ Selects the proportional (`UIFace`) and monospaced (`MonoFace`) typefaces by fam
 
 ### Neon_UseFaceSet
 
-Selects `#NEON_FACES_WINDOWS` ("Segoe UI" and "Consolas") or `#NEON_FACES_OPEN` ("Lato" from `Lato-Regular.ttf` and "JetBrains Mono" from `JetBrainsMono-Regular.ttf`, both in `FontDir`, a "/" added when it lacks one). As `Neon_SetFaces`; `#False` for another set.
+Selects `#NEON_FACES_WINDOWS` ("Segoe UI" and "Consolas") or `#NEON_FACES_OPEN` ("Lato" from `Lato-Regular.ttf` and "JetBrains Mono" from `JetBrainsMono-Regular.ttf`, both in `FontDir`, a "/" added when it lacks one; without `FontDir`, where `Neon_FontFolder` finds them) or `#NEON_FACES_SYSTEM` (`Neon_SystemFace`, with Consolas or Courier New on Windows and the system's Monospace on Linux). As `Neon_SetFaces`; `#False` for another set.
+
+### Neon_SystemFace
+
+The name of the font the user has set for the text of windows: the message font on Windows, GTK's font on Linux. `""` when the system does not say.
+
+### Neon_FaceList
+
+Fills `Faces()` with the names of the installed faces, sorted, only the monospaced ones with `MonoOnly`, and returns how many. Read from the system once; a face registered from a file by `Neon_SetFaces` is among them. Linux needs `fc-list` (fontconfig) for it.
+
+### Neon_FaceInstalled
+
+`#True` when there is a face of this name. Asked for one it has not, the system puts another in its place without a word.
+
+### Neon_FontFolder
+
+The folder `File` is in, with a "/" at its end: that of the program, `fonts/` or `assets/fonts/` in it, or these up to two folders above; then `Fallback`; else `""`. A path made of `#PB_Compiler_FilePath` alone is that of the machine the program was compiled on.
 
 ### Neon_FaceError
 

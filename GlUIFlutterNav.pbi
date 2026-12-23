@@ -874,7 +874,10 @@ Procedure nfOverlayFlushNav()
             nfSnack\Active = #False
           EndIf
         EndIf
-        Neon_TextCentre(*fsn, abX, actW, abY + (abH - slh) * 0.5, nfSnack\ActionLabel, *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, visA)
+        ; the bar is light on a dark theme and dark on a light one: the action takes the accent that stands out from it
+        Protected acR.f = *T\PrimaryContR, acG.f = *T\PrimaryContG, acB.f = *T\PrimaryContB
+        If Abs(nfLuma(acR, acG, acB) - nfLuma(bgR, bgG, bgB)) < 0.40 : acR = fgR : acG = fgG : acB = fgB : EndIf
+        Neon_TextCentre(*fsn, abX, actW, abY + (abH - slh) * 0.5, nfSnack\ActionLabel, acR, acG, acB, visA)
       EndIf
     EndIf
   EndIf

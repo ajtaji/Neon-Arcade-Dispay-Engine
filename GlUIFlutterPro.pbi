@@ -50,6 +50,10 @@ Global NewMap nfDisOffset.f()
 
 Global NewMap nfSprings.nfSpringState()
 Global Dim nfTypeFonts.i(4)
+Global Dim nfChromeMade.i(4)       ; the five NeonF_ChromeFonts made last
+Global nfHostScale.f = 0.0         ; the scale NeonF_HostFit made the fonts for
+Global nfHostWant.f = 0.0          ; and the one they are to be made for, when the window has come to rest
+Global nfHostMs.q = 0              ; its last change
 
 ; The keyboard's focus (NeonF_KeyboardNav): on from Tab until the mouse is used, with where the mouse was.
 Global nfKbdOn.b = #False, nfKbdMX.f = 0.0, nfKbdMY.f = 0.0
@@ -92,24 +96,125 @@ EndProcedure
 ; ----------------------------------------------------------------------------
 ; GROUP 4A: MATERIAL 3 TYPOGRAPHY SCALE
 ; ----------------------------------------------------------------------------
-Procedure.b NeonF_FontsInit(Scale.f = 1.0)
-  If Scale <= 0.0 : Scale = 1.0 : EndIf
-  Protected Dim made.i(4), i.i
-  made(0) = Neon_CreateFontPx(Neon_FaceUI, Round(34.0 * Scale, #PB_Round_Nearest), #PB_Font_Bold) ; Display
-  made(1) = Neon_CreateFontPx(Neon_FaceUI, Round(24.0 * Scale, #PB_Round_Nearest), #PB_Font_Bold) ; Headline
-  made(2) = Neon_CreateFontPx(Neon_FaceUI, Round(18.0 * Scale, #PB_Round_Nearest), #PB_Font_Bold) ; Title
-  made(3) = Neon_CreateFontPx(Neon_FaceUI, Round(14.0 * Scale, #PB_Round_Nearest), 0)             ; Body
-  made(4) = Neon_CreateFontPx(Neon_FaceUI, Round(12.0 * Scale, #PB_Round_Nearest), #PB_Font_Bold) ; Label
+; A letter of these fonts advances by its own width, a whole number of pixels. The engine's own rule adds 5 percent of
+; the point size, and with every letter then set on a whole pixel one gap in two or three came out a pixel wider.
+Procedure nfFontEven(*f.GLFont)
+  Protected cp.i, *g.GLGlyph, extra.f = *f\BaseSize * 0.05
+  For cp = 32 To 126
+    *g = GLF_Glyph(*f, cp)
+    If *g : *g\Advance = Round(*g\Advance - extra, #PB_Round_Nearest) : EndIf
+  Next
+  *f\BaseSize = 0                         ; the letters still to be drawn take their advance from it
+  GLFontSetSnapToPixel(*f, #True)
+EndProcedure
+
+; Sizes below are the height of a line, as Neon_CreateFontPx takes it: a letter's own size is about three quarters
+; of it, so a line of 19 holds Flutter's body text of 14, and one of 17 its small text of 12 to 13.
+Procedure.b nfFontsMake(Array Made.i(1), Array Lines.f(1), Array Kinds.i(1), Scale.f)
+  Protected i.i, face.s
   For i = 0 To 4
-    If made(i) = 0
-      For i = 0 To 4 : If made(i) : FreeGLFont(made(i)) : EndIf : Next
+    face = Neon_FaceUI : If Kinds(i) < 0 : face = Neon_FaceMono : EndIf
+    Made(i) = Neon_CreateFontPx(face, Round(Lines(i) * Scale, #PB_Round_Nearest), nfMax(Kinds(i), 0))
+    If Made(i) = 0
+      For i = 0 To 4 : If Made(i) : FreeGLFont(Made(i)) : Made(i) = 0 : EndIf : Next
       ProcedureReturn #False
     EndIf
-    GLFontSetSnapToPixel(made(i), #True)
+    nfFontEven(Made(i))
   Next
+  ProcedureReturn #True
+EndProcedure
+
+Procedure.b NeonF_FontsInit(Scale.f = 1.0)
+  If Scale <= 0.0 : Scale = 1.0 : EndIf
+  Protected Dim made.i(4), Dim lines.f(4), Dim kinds.i(4), i.i
+  lines(0) = 44.0 : kinds(0) = #PB_Font_Bold   ; Display
+  lines(1) = 32.0 : kinds(1) = #PB_Font_Bold   ; Headline
+  lines(2) = 23.0 : kinds(2) = #PB_Font_Bold   ; Title
+  lines(3) = 19.0                              ; Body
+  lines(4) = 17.0 : kinds(4) = #PB_Font_Bold   ; Label
+  If Not nfFontsMake(made(), lines(), kinds(), Scale) : ProcedureReturn #False : EndIf
   NeonF_FontsFree()
   For i = 0 To 4 : nfTypeFonts(i) = made(i) : Next
   ProcedureReturn #True
+EndProcedure
+
+; The five fonts every widget draws with (*Neon_FontUI, Small, Bold, Mono, Italic), at sizes one can read, from the
+; typefaces selected with Neon_UseFaceSet / Neon_SetFaces. Fonts the program made itself are not freed.
+Procedure.b NeonF_ChromeFonts(Scale.f = 1.0)
+  If Scale <= 0.0 : Scale = 1.0 : EndIf
+  Protected Dim made.i(4), Dim lines.f(4), Dim kinds.i(4), i.i
+  lines(0) = 19.0                              ; UI
+  lines(1) = 17.0                              ; small
+  lines(2) = 20.0 : kinds(2) = #PB_Font_Bold   ; bold
+  lines(3) = 18.0 : kinds(3) = -1              ; mono
+  lines(4) = 19.0 : kinds(4) = #PB_Font_Italic ; italic
+  If Not nfFontsMake(made(), lines(), kinds(), Scale) : ProcedureReturn #False : EndIf
+  If *Neon_FontUI = nfChromeMade(0) And nfChromeMade(0) : FreeGLFont(nfChromeMade(0)) : EndIf
+  If *Neon_FontSmall = nfChromeMade(1) And nfChromeMade(1) : FreeGLFont(nfChromeMade(1)) : EndIf
+  If *Neon_FontBold = nfChromeMade(2) And nfChromeMade(2) : FreeGLFont(nfChromeMade(2)) : EndIf
+  If *Neon_FontMono = nfChromeMade(3) And nfChromeMade(3) : FreeGLFont(nfChromeMade(3)) : EndIf
+  If *Neon_FontItalic = nfChromeMade(4) And nfChromeMade(4) : FreeGLFont(nfChromeMade(4)) : EndIf
+  *Neon_FontUI = made(0) : *Neon_FontSmall = made(1) : *Neon_FontBold = made(2)
+  *Neon_FontMono = made(3) : *Neon_FontItalic = made(4)
+  For i = 0 To 4 : nfChromeMade(i) = made(i) : Next
+  ProcedureReturn #True
+EndProcedure
+
+; Making ten fonts takes some hundredths of a second, too long for every step of a window's edge being dragged: the
+; first are made at once, later ones by NeonF_OverlayEnd when the size has rested for a moment.
+Procedure.b nfHostFonts()
+  If Not NeonF_ChromeFonts(nfHostWant) Or Not NeonF_FontsInit(nfHostWant) : ProcedureReturn #False : EndIf
+  nfHostScale = nfHostWant
+  ProcedureReturn #True
+EndProcedure
+
+Procedure nfHostSettle()
+  If nfHostScale <= 0.0 Or Abs(nfHostWant - nfHostScale) < 0.005 : ProcedureReturn : EndIf
+  Neon_AnimationActive = #True                      ; a program that draws only when asked to draws on until it is done
+  If ElapsedMilliseconds() - nfHostMs >= 120 : nfHostFonts() : EndIf
+EndProcedure
+
+; ----------------------------------------------------------------------------
+; HOSTING: ONE CANVAS UNIT IS ONE PIXEL, ON WINDOWS AND ON LINUX
+; ----------------------------------------------------------------------------
+; Text is sharp only when a letter is drawn at the size it was made. A canvas of a fixed size that the letterbox
+; (GL_HandleResize) stretches over the window stretches the letters with it. This does instead what the hosting notes
+; at the top of GlUIChrome.pbi ask of an application (blocks 4 and 5a), for both systems:
+;   Windows - the program is built /DPIAWARE; the drawable is the window's client rectangle in real pixels
+;             (GL_ClientPixels), which is more than the window's own size on a scaled desktop.
+;   Linux   - there is no such switch: GTK gives the window's scale, read here every time because the window may have
+;             gone to another screen (GL_HostScaleRead), and the drawable is the window's size times that.
+; The pointer goes into Neon_ChromeBeginFrame as WindowMouseX / WindowMouseY give it on both: they are pixels on
+; Windows and the toolkit's units on Linux, where MapPhysicalToVirtual multiplies them itself.
+;
+; Call it after the window is open and its typefaces are selected, and again at every #PB_Event_SizeWindow and
+; #PB_Event_MoveWindow, in place of GL_HandleResize. Without a design size Neon_UIScale is the display's scale: a
+; bigger window shows more. With one, it is what makes DesignW x DesignH fill the window, centred. Write every
+; measure of the program's own as Neon_S(). The OpenGL context has to be current. The first call makes the fonts and
+; returns #True when it could; later ones leave that to NeonF_OverlayEnd and return #False.
+Procedure.b NeonF_HostFit(Gadget.i, DesignW.f = 0.0, DesignH.f = 0.0)
+  Protected win.i = Util_MainWindowID, lw.i, lh.i, pw.i, ph.i, vw.i, vh.i, scale.f
+  GL_HostScaleRead(Gadget)
+  lw = WindowWidth(win, #PB_Window_InnerCoordinate) : lh = WindowHeight(win, #PB_Window_InnerCoordinate)
+  GL_ClientPixels(win, @pw, @ph)
+  If lw <= 0 Or lh <= 0 Or pw <= 0 Or ph <= 0 : ProcedureReturn #False : EndIf      ; minimised
+  Util_WinWidth = lw : Util_WinHeight = lh                                          ; the toolkit's units, never pixels
+  ResizeGadget(Gadget, 0, 0, lw, lh)
+
+  scale = pw / lw : vw = pw : vh = ph
+  If DesignW > 0.0 And DesignH > 0.0
+    scale = nfMin(pw / DesignW, ph / DesignH)
+    vw = Round(DesignW * scale, #PB_Round_Nearest) : vh = Round(DesignH * scale, #PB_Round_Nearest)
+  EndIf
+  GL_ViewportX = (pw - vw) / 2 : GL_ViewportY = (ph - vh) / 2
+  GL_ViewportW = vw : GL_ViewportH = vh
+  Util_BaseWidth = vw : Util_BaseHeight = vh
+  UI_UseCRT = #False
+  Neon_UIScale = scale
+
+  nfHostWant = scale : nfHostMs = ElapsedMilliseconds()
+  If nfHostScale > 0.0 And *Neon_FontUI And nfTypeFonts(0) : ProcedureReturn #False : EndIf
+  ProcedureReturn nfHostFonts()
 EndProcedure
 
 Procedure.i NeonF_FontOf(Role.i)
@@ -921,9 +1026,12 @@ Procedure.b NeonF_DismissibleRow(ID.i, X.f, Y.f, W.f, H.f, Label.s, Subtitle.s =
   NeonF_RoundBorder(X + offX, Y, W, H, rad, Neon_S(1.0), *T\OutlineVarR, *T\OutlineVarG, *T\OutlineVarB, 0.5)
   Protected *f.GLFont = *Neon_FontUI
   Protected lh.f = Neon_S(16.0) : If *f : lh = *f\LineHeight : EndIf
-  If Subtitle <> "" And H >= Neon_S(42.0)
-    Neon_Text(*f, X + offX + Neon_S(14.0), Y + Neon_S(7.0), Neon_FitText(*f, Label, W - Neon_S(28.0)), *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
-    Neon_Text(*Neon_FontSmall, X + offX + Neon_S(14.0), Y + Neon_S(10.0) + lh, Neon_FitText(*Neon_FontSmall, Subtitle, W - Neon_S(28.0)), *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
+  Protected *fsub.GLFont = *Neon_FontSmall : If Not *fsub : *fsub = *f : EndIf
+  Protected sublh.f = Neon_S(14.0) : If *fsub : sublh = *fsub\LineHeight : EndIf
+  If Subtitle <> "" And H >= lh + sublh + Neon_S(4.0)
+    Protected topY.f = Y + (H - lh - sublh) * 0.5
+    Neon_Text(*f, X + offX + Neon_S(14.0), topY, Neon_FitText(*f, Label, W - Neon_S(28.0)), *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
+    Neon_Text(*fsub, X + offX + Neon_S(14.0), topY + lh, Neon_FitText(*fsub, Subtitle, W - Neon_S(28.0)), *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
   Else
     Neon_Text(*f, X + offX + Neon_S(14.0), Y + (H - lh) * 0.5, Neon_FitText(*f, Label, W - Neon_S(28.0)), *T\OnSurfaceR, *T\OnSurfaceG, *T\OnSurfaceB)
   EndIf
@@ -1131,4 +1239,5 @@ EndProcedure
 Procedure nfOverlayFlushPro()
   nfSuggestFlush(@nfCombo, 57, 7)
   If Neon_NavOn : NeonF_FocusHalo() : EndIf
+  nfHostSettle()
 EndProcedure

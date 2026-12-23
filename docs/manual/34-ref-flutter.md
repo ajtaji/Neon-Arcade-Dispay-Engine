@@ -530,9 +530,24 @@ Draws a rounded Material 3 focus ring around the currently keyboard- or pad-focu
 
 Call once a frame after `Neon_ChromeBeginFrame`, and after setting `Neon_KeyCtrl`. `Tab` and `Shift+Tab` move the focus from control to control, wrapping round; Return or Space presses the control that has it, the arrows work sliders, the pickers, split bars and tree branches, and `NeonF_FocusHalo` shows where it is. A text input reached by `Tab` takes the keyboard, and Return and Space are its own while it has it. The focus stays until the mouse is moved or pressed. A frame the host drives itself with `Neon_ChromeBeginNav` is left alone.
 
+### NeonF_HostFit
+
+Makes one canvas unit one pixel, on Windows and on Linux, and makes the kit's fonts for that size, so that text is sharp. Call it once after `OpenGLWindow` and `Neon_UseFaceSet`, and again at every `#PB_Event_SizeWindow` and `#PB_Event_MoveWindow`, in place of `GL_HandleResize`; the OpenGL context has to be current.
+
+- `NeonF_HostFit(Gadget)`: `Neon_UIScale` becomes the display's scale, and a bigger window shows more.
+- `NeonF_HostFit(Gadget, DesignW, DesignH)`: `Neon_UIScale` becomes what makes a layout of `DesignW` by `DesignH` fill the window, centred.
+
+Every measure of the program's own is then written as `Neon_S(Measure)`. It sets `Util_WinWidth` / `Util_WinHeight` (the toolkit's units), `Util_BaseWidth` / `Util_BaseHeight` and `GL_ViewportX` / `Y` / `W` / `H` (pixels), resizes the gadget and turns `UI_UseCRT` off. On Linux it reads the window's scale first (`GL_HostScaleRead`): there is no `/DPIAWARE` there. The pointer goes into `Neon_ChromeBeginFrame` as `WindowMouseX` and `WindowMouseY` give it on both systems; on Linux the engine multiplies it itself.
+
+The first call makes the fonts (`NeonF_ChromeFonts` and `NeonF_FontsInit`) and returns `#True` when it could. Later ones return `#False`: the fonts follow at the end of a frame (`NeonF_OverlayEnd`), when the size has not changed for a moment, and `Neon_AnimationActive` asks for frames until then.
+
+### NeonF_ChromeFonts
+
+Makes the five fonts the widgets draw with, from the selected typefaces, in sizes that can be read: lines of 19 pixels for `*Neon_FontUI`, 17 for `*Neon_FontSmall`, 20 for `*Neon_FontBold`, 18 for `*Neon_FontMono` and 19 for `*Neon_FontItalic`, times `Scale`. (A line's height is about four thirds of the letters' size: 19 holds Flutter's body text of 14. `Neon_ChromeFonts` makes 14 and 12, letters of about 10 and 9.) The letters advance by whole pixels, so they stand evenly. The five it made the time before are freed; fonts the program made itself are not. Returns `#True` on success. `NeonF_HostFit` calls it.
+
 ### NeonF_FontsInit
 
-Creates the five Material 3 typography scale fonts (`Display` 28 px, `Headline` 22 px, `Title` 17 px bold, `Body` 14 px, `Label` 12 px, multiplied by `Scale`) from the active `GlUIChrome` typeface selection. Returns `#True` on success.
+Creates the five Material 3 typography scale fonts from the active `GlUIChrome` typeface selection, with lines of 44 (`Display`), 32 (`Headline`), 23 (`Title`), 19 (`Body`) and 17 (`Label`) pixels times `Scale`; all but `Body` are bold, and the letters advance by whole pixels. Returns `#True` on success. `NeonF_HostFit` calls it.
 
 ### NeonF_FontsFree
 

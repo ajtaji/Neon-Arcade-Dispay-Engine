@@ -557,6 +557,8 @@ mix both in the same window.
   Call `NeonF_OverlayEnd()` before `Neon_ChromeEndFrame()`, and `NeonF_Shutdown()` before closing the OpenGL context.
 - **Text editing & keyboard:** every text input selects by keys and by dragging, with undo and redo; `NeonF_TextArea` wraps at
   words; `NeonF_SpinBox` takes a typed number; `NeonF_KeyboardNav` works the whole kit without a mouse (`Tab`, Return, arrows).
+- **Sharp, readable text:** `NeonF_HostFit(Gadget)` draws one canvas unit to a pixel at any display scale, on Windows and
+  Linux, and makes the kit's fonts for it (lines of 19 and 17 pixels, whole-pixel advances).
 - **Gallery & check:** `examples/FlutterGallery.pb` showcases all 6 screens of widgets, pickers, overlays, 42 icons,
   frosted glass, HUD mirroring, pro widgets and coexistence with standard `GlUIChrome`. `python tools/flutter_ui_check.py`
   proves the shader, FBO pixels, all widgets, overlays, layout math, typography, spring physics, HUD mirroring, pad

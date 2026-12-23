@@ -28,6 +28,8 @@ In a DPI-aware program the system scales a font's point size by the desktop's fa
 - `CreateGLFontFixedPx(FontName, Pixels, Style, Advance)` does the same with a fixed advance (below).
 - `GLFontFor(FontName, Pixels, Style, Fixed)` returns the same font for the same request, making it only the first time, and `GLFontsPurgeUnused()` frees every font made this way that has not been asked for since the last purge. A program that rebuilds its fonts when the display's scale changes asks `GLFontFor` for every font it wants, then purges: the fonts it no longer wants are freed without it keeping a list. `GLFontsRegistered()` counts them.
 
+**The pixels asked for are the line's height**, not the letters' size: letters are about three quarters of it. A line of 12 has letters of 9, too small to read with ease; 17 is a good small text and 19 a good normal one. And a letter is sharp only when it is drawn at the size it was made: on a canvas that is stretched over the window, make the canvas the window's own pixels instead (chapter 12; `NeonF_HostFit` does it for a program that uses the curved kit).
+
 ## Fixed advance, for code and columns
 
 `CreateGLFontFixed(FontName, Size, Style, Advance)` makes a font in which every character advances by exactly the same number of pixels: by default the width of "0" measured over ten of them and rounded to a whole pixel, or `Advance` when it is above 0. It also turns on **pixel snapping** (`GLFontSetSnapToPixel`), which rounds each glyph's position to a whole pixel so the text is not blurred by sampling between pixels. Then:

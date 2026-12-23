@@ -15,13 +15,10 @@ GL_HostPrepare()
 Define Gadget.i = OpenGLWindow("Curved UI", 860, 520, #WinFlags)
 If Gadget = 0 : End 1 : EndIf
 Define Win.i = Util_MainWindowID
-Util_BaseWidth = 860 : Util_BaseHeight = 520 : UI_UseCRT = #False
-GL_HandleResize(Gadget)
-
-If Not Neon_UseFaceSet(#NEON_FACES_OPEN, #Engine$ + "assets/fonts/")
-  Neon_UseFaceSet(#NEON_FACES_WINDOWS)
-EndIf
-Neon_ChromeFonts(1.0)
+CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+  If Not Neon_UseFaceSet(#NEON_FACES_OPEN, #Engine$ + "assets/fonts/") : End 1 : EndIf   ; Segoe UI is Windows' own
+CompilerEndIf
+NeonF_HostFit(Gadget, 860, 520)          ; sizes, scale and fonts; again whenever the window changes
 NeonF_ThemeFromSeed(0.24, 0.62, 0.94, #True)
 NeonF_Init()
 
@@ -36,7 +33,7 @@ Repeat
     Event = WindowEvent()
     Select Event
       Case #PB_Event_CloseWindow : Quit = #True
-      Case #PB_Event_SizeWindow  : GL_HandleResize(Gadget)
+      Case #PB_Event_SizeWindow, #PB_Event_MoveWindow : NeonF_HostFit(Gadget, 860, 520)
       Case #PB_Event_Gadget
         Select EventType()
           Case #PB_EventType_LeftButtonDown : Down = #True
@@ -57,24 +54,24 @@ Repeat
 
   Neon_ChromeBeginFrame(WindowMouseX(Win), WindowMouseY(Win), Down, Wheel, Key, Char, Dt)
 
-  NeonF_Card(24, 24, 390, 470, "Controls", #NEONF_CARD_ELEVATED, 2.0)
-  If NeonF_Switch(1, 44, 86, @Dark, "Dark Theme")
+  NeonF_Card(Neon_S(24), Neon_S(24), Neon_S(390), Neon_S(470), "Controls", #NEONF_CARD_ELEVATED, 2.0)
+  If NeonF_Switch(1, Neon_S(44), Neon_S(86), @Dark, "Dark Theme")
     NeonF_ThemeFromSeed(0.24, 0.62, 0.94, Bool(Dark))
   EndIf
-  NeonF_Slider(2, 44, 140, 350, 46, @Level, 0.0, 1.0, "Progress")
-  NeonF_LinearProgress(44, 206, 350, 8, Level)
-  NeonF_CircularProgress(219, 286, 36, Level, 8.0)
-  Seg = NeonF_Segmented(3, 44, 350, 350, 38, "Low|Medium|High", Seg)
-  If NeonF_Button(44, 416, 168, 42, "Open Dialog", #NEONF_BTN_FILLED) : OpenDlg = #True : EndIf
-  NeonF_Button(226, 416, 168, 42, "Tonal", #NEONF_BTN_TONAL)
+  NeonF_Slider(2, Neon_S(44), Neon_S(140), Neon_S(350), Neon_S(46), @Level, 0.0, 1.0, "Progress")
+  NeonF_LinearProgress(Neon_S(44), Neon_S(206), Neon_S(350), Neon_S(8), Level)
+  NeonF_CircularProgress(Neon_S(219), Neon_S(286), Neon_S(36), Level, Neon_S(8.0))
+  Seg = NeonF_Segmented(3, Neon_S(44), Neon_S(350), Neon_S(350), Neon_S(38), "Low|Medium|High", Seg)
+  If NeonF_Button(Neon_S(44), Neon_S(416), Neon_S(168), Neon_S(42), "Open Dialog", #NEONF_BTN_FILLED) : OpenDlg = #True : EndIf
+  NeonF_Button(Neon_S(226), Neon_S(416), Neon_S(168), Neon_S(42), "Tonal", #NEONF_BTN_TONAL)
 
-  NeonF_Card(438, 24, 398, 470, "Form", #NEONF_CARD_OUTLINED, 0.0)
-  NeonF_TextField(4, 458, 96, 358, 44, @Name, "Title", "Enter a title", #NEONF_FIELD_OUTLINED, @Caret)
-  NeonF_Dropdown(5, 458, 166, 358, 44, "Ocean|Emerald|Violet|Coral", @Preset, "Palette")
+  NeonF_Card(Neon_S(438), Neon_S(24), Neon_S(398), Neon_S(470), "Form", #NEONF_CARD_OUTLINED, 0.0)
+  NeonF_TextField(4, Neon_S(458), Neon_S(96), Neon_S(358), Neon_S(44), @Name, "Title", "Enter a title", #NEONF_FIELD_OUTLINED, @Caret)
+  NeonF_Dropdown(5, Neon_S(458), Neon_S(166), Neon_S(358), Neon_S(44), "Ocean|Emerald|Violet|Coral", @Preset, "Palette")
 
   If OpenDlg
-    NeonF_DialogBegin(6, "Curved Dialog", 380, 190, "Scrim blocks background controls.")
-    If NeonF_Button(NeonF_DialogX + NeonF_DialogW - 116, NeonF_DialogY + NeonF_DialogH - 56, 92, 38,
+    NeonF_DialogBegin(6, "Curved Dialog", Neon_S(380), Neon_S(190), "Scrim blocks background controls.")
+    If NeonF_Button(NeonF_DialogX + NeonF_DialogW - Neon_S(116), NeonF_DialogY + NeonF_DialogH - Neon_S(56), Neon_S(92), Neon_S(38),
                     "Close", #NEONF_BTN_FILLED)
       OpenDlg = #False
     EndIf

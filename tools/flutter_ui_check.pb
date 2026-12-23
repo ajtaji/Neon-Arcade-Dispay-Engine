@@ -1,5 +1,5 @@
 ; ============================================================================
-; tools/flutter_ui_check.pb - Headless proof of GlUIFlutter.pbi (Waves 1 to 5)
+; tools/flutter_ui_check.pb - Headless proof of GlUIFlutter.pbi (Waves 1 to 6)
 ; ============================================================================
 ; Opens an invisible window (nothing shown on screen, never touches the real
 ; mouse pointer) and proves shader lifecycle, themes, FBO pixels (rounded
@@ -1302,6 +1302,46 @@ EndIf
 If *rt5 : GL_FreeRenderTarget(*rt5) : EndIf
 If *px5 : FreeMemory(*px5) : EndIf
 SetClipboardText(ClipWas)
+Util_BaseWidth = 1280 : Util_BaseHeight = 720
+GL_ViewportX = 0 : GL_ViewportY = 0 : GL_ViewportW = 1280 : GL_ViewportH = 720
+
+; ============================================================================
+; 9. WAVE 6: SHARP, READABLE TEXT - ONE CANVAS UNIT IS ONE PIXEL (NeonF_HostFit)
+; ============================================================================
+FreshStart()
+NeonF_ThemeDark()
+Define hw.i, hh.i, lw6.i = WindowWidth(Util_MainWindowID, #PB_Window_InnerCoordinate)
+GL_ClientPixels(Util_MainWindowID, @hw, @hh)
+Define dsp.f = hw / lw6
+AssertTrue(NeonF_HostFit(Gadget), "NeonF_HostFit makes the fonts the first time")
+AssertTrue(Bool(Util_BaseWidth = hw And Util_BaseHeight = hh And GL_ViewportW = hw And GL_ViewportH = hh), "The canvas is the window's real pixels (" + Str(hw) + " x " + Str(hh) + ")")
+AssertTrue(Bool(Near(Neon_UIScale, dsp, 0.001) And Util_WinWidth = lw6), "The scale is the display's, the window stays in its own units (" + StrF(dsp, 2) + ")")
+AssertTrue(Bool(Near(*Neon_FontUI\LineHeight, 19.0 * dsp, 1.6) And Near(*Neon_FontSmall\LineHeight, 17.0 * dsp, 1.6)), "Lines of 19 and 17 at that scale (" + StrF(*Neon_FontUI\LineHeight, 0) + ", " + StrF(*Neon_FontSmall\LineHeight, 0) + ")")
+Define fontRole.i, evenOk.b = #True, evenC.i, evenW.f
+For fontRole = 0 To 4
+  For evenC = 33 To 126
+    evenW = GetGLTextWidth(NeonF_FontOf(fontRole), Chr(evenC))
+    If evenW < 1.0 Or Abs(evenW - Round(evenW, #PB_Round_Nearest)) > 0.001 : evenOk = #False : EndIf
+  Next
+Next
+evenW = GetGLTextWidth(*Neon_FontSmall, Chr($E9))         ; a letter made after the font was
+If evenW < 1.0 Or Abs(evenW - Round(evenW, #PB_Round_Nearest)) > 0.001 : evenOk = #False : EndIf
+AssertTrue(evenOk, "Every letter advances by whole pixels")
+Define hostX.i = Neon_S(180), hostY.i = Neon_S(120)
+CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+  hostX / Linux_DPIScale : hostY / Linux_DPIScale          ; there the pointer comes in the toolkit's units
+CompilerEndIf
+FrameAt(hostX, hostY, #True)
+AssertTrue(NeonF_Button(Neon_S(100), Neon_S(100), Neon_S(160), Neon_S(40), "Hit"), "The pointer meets what is drawn there")
+FrameDone()
+AssertTrue(Bool(Not NeonF_HostFit(Gadget, 640, 720)), "A later call leaves the fonts to the end of a frame")
+AssertTrue(Bool(Near(Neon_UIScale, hh / 720.0, 0.001) And GL_ViewportX > 0 And Near(GL_ViewportX * 2 + GL_ViewportW, hw, 1.1)), "A design size fills the window's height, centred (" + StrF(Neon_UIScale, 3) + ")")
+NeonF_HostFit(Gadget, 320, 180)
+Define line6.f = *Neon_FontUI\LineHeight
+FrameAt(5, 5) : FrameDone()
+AssertTrue(Bool(*Neon_FontUI\LineHeight = line6 And Neon_AnimationActive), "While the size changes the fonts wait, and frames are asked for")
+Delay(140) : FrameAt(5, 5) : FrameDone()
+AssertTrue(Bool(*Neon_FontUI\LineHeight > line6 * 1.5), "At rest they are made for the new size (" + StrF(line6, 0) + " -> " + StrF(*Neon_FontUI\LineHeight, 0) + ")")
 
 NeonF_Shutdown()
 

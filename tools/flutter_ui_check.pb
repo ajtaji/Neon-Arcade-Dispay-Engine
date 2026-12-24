@@ -1393,10 +1393,21 @@ Neon_UIScale = 1.0
 
 ; --- 10d. Round clips cut everything, and end cleanly (on the window: it has a stencil now) ---
 Define stBits7.l, *px7 = AllocateMemory(1280 * 720 * 4), lost7.i, x7.i, y7.i
-glBindFramebuffer(#GL_FRAMEBUFFER, 0)
-glDisable_(#GL_SCISSOR_TEST) : glViewport_(0, 0, 1280, 720) : glClearColor_(0, 0, 0, 1) : glClear_(#GL_COLOR_BUFFER_BIT)
-glGetIntegerv_(#GL_STENCIL_BITS, @stBits7)
+glBindFramebuffer(#GL_FRAMEBUFFER, 0) : glGetIntegerv_(#GL_STENCIL_BITS, @stBits7)
 AssertTrue(Bool(stBits7 >= 8), "The window has a stencil (" + Str(stBits7) + " bits)")
+; What is drawn in a window that is not shown is there to be read on Windows. X11 does not promise it, so there a target
+; of the same kind takes the window's place: colour, depth and a stencil.
+Global CheckTarget.l = 0
+CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+  PrototypeC GenOne_Type(n.l, *id) : PrototypeC BindOne_Type(what.l, id.l) : PrototypeC Storage_Type(what.l, format.l, w.l, h.l) : PrototypeC Attach_Type(what.l, at.l, kind.l, id.l)
+  Define genFb7.GenOne_Type = GetGLProc("glGenFramebuffers"), genRb7.GenOne_Type = GetGLProc("glGenRenderbuffers"), bindRb7.BindOne_Type = GetGLProc("glBindRenderbuffer")
+  Define store7.Storage_Type = GetGLProc("glRenderbufferStorage"), attach7.Attach_Type = GetGLProc("glFramebufferRenderbuffer"), rb7.l
+  genFb7(1, @CheckTarget) : glBindFramebuffer(#GL_FRAMEBUFFER, CheckTarget)
+  genRb7(1, @rb7) : bindRb7($8D41, rb7) : store7($8D41, $8058, 1280, 720) : attach7(#GL_FRAMEBUFFER, $8CE0, $8D41, rb7)       ; RGBA8
+  genRb7(1, @rb7) : bindRb7($8D41, rb7) : store7($8D41, $88F0, 1280, 720) : attach7(#GL_FRAMEBUFFER, $821A, $8D41, rb7)       ; DEPTH24_STENCIL8
+CompilerEndIf
+glBindFramebuffer(#GL_FRAMEBUFFER, CheckTarget)
+glDisable_(#GL_SCISSOR_TEST) : glViewport_(0, 0, 1280, 720) : glClearColor_(0, 0, 0, 1) : glClear_(#GL_COLOR_BUFFER_BIT)
 FreshStart() : FrameAt(5, 700)
 NeonF_ClipRoundBegin(100, 100, 200, 200, 60) : Neon_Box(100, 100, 200, 200, 1, 1, 1) : NeonF_ClipRoundEnd()
 NeonF_ClipRoundBegin(400, 100, 200, 200, 0)
@@ -1607,7 +1618,7 @@ Procedure.i ChartFrame(*A, *B)
   ProcedureReturn r
 EndProcedure
 Define ch7.i, cr7.f, cg7.f, cb7.f, blue7.i, orange7.i
-FreshStart() : glBindFramebuffer(#GL_FRAMEBUFFER, 0)
+FreshStart() : glBindFramebuffer(#GL_FRAMEBUFFER, CheckTarget)
 For w7I = 1 To 90 : FrameAt(5, 700) : ch7 = ChartFrame(@cv7(0), @cl7(0)) : Next
 glDisable_(#GL_SCISSOR_TEST) : glClearColor_(0, 0, 0, 1) : glClear_(#GL_COLOR_BUFFER_BIT)
 FrameAt(5, 700) : ChartFrame(@cv7(0), @cl7(0)) : glReadPixels_(0, 0, 1280, 720, #GL_RGBA, #GL_UNSIGNED_BYTE, *px7)
@@ -1726,7 +1737,7 @@ Procedure.b MirrorFrame(*Seen.Integer)
   ProcedureReturn r
 EndProcedure
 Define hit8.b, was8.b
-FreshStart() : glBindFramebuffer(#GL_FRAMEBUFFER, 0) : Neon_RightToLeft(#True)
+FreshStart() : glBindFramebuffer(#GL_FRAMEBUFFER, CheckTarget) : Neon_RightToLeft(#True)
 FrameAt(5, 700) : MirrorFrame(0) : glDisable_(#GL_SCISSOR_TEST) : glClearColor_(0, 0, 0, 1) : glClear_(#GL_COLOR_BUFFER_BIT)
 FrameAt(5, 700) : MirrorFrame(0) : glReadPixels_(0, 0, 1280, 720, #GL_RGBA, #GL_UNSIGNED_BYTE, px8)
 AssertTrue(Bool(ReadPx(px8, 1280, 720, 1170, 110, 2) > 100 And ReadPx(px8, 1280, 720, 985, 110, 2) > 100 And ReadPx(px8, 1280, 720, 110, 110, 2) = 0), "A button is drawn on the other side")
@@ -1881,8 +1892,9 @@ For i8 = 0 To nfAccCount - 1 : If nfAcc(i8)\Parent < 0 : back8 + 1 : EndIf : Nex
 AssertTrue(Bool(n8 = back8 And FindString(names8, "Alarm|Volume|Name|")), "Going from one to the next finds them all, in order (" + Str(n8) + " of " + Str(back8) + ")")
 call1 = Vt8(*root8, 2) : call1(*root8)
 AssertTrue(Bool(nfUiaLive = live8), "and every one that was made is given back (" + Str(nfUiaLive - live8) + ")")
+nfUiaAsked = #False
 CompilerEndIf
-NeonF_Access(#False) : nfUiaAsked = #False : FreeMemory(px8)
+NeonF_Access(#False) : FreeMemory(px8)
 
 ; ----------------------------------------------------------------------------
 ; 12. FONTS THAT ARE NOT HARDCODED

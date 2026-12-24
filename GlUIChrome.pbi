@@ -487,6 +487,7 @@ Procedure nbFacesFind()
       EndIf
       ask = ":spacing=100"
     Next
+    nbFaces("Sans") = #False : nbFaces("Serif") = #False : nbFaces("Monospace") = #True      ; names for the system's choice
   CompilerEndIf
 EndProcedure
 

@@ -608,6 +608,7 @@ Procedure.b NeonF_SearchBar(ID.i, X.f, Y.f, W.f, H.f, *Query.String, Placeholder
   Protected focused.b = nfEdFocused
   nfAccNextName = called
   nfSayInput("", Placeholder, ix, Y, iw, H, zone, *Query\s, #True, blocked, #False)
+  If Not blocked : nfSayCaret(*S\Caret, *S\Anchor) : EndIf
 
   If focused
     NeonF_RoundBorder(X, Y, W, H, rad, Neon_S(1.6), *T\PrimaryR, *T\PrimaryG, *T\PrimaryB, 1.0)

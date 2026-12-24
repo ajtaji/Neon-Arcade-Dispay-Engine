@@ -563,8 +563,8 @@ mix both in the same window.
   Linux, and makes the kit's fonts for it (lines of 19 and 17 pixels, whole-pixel advances).
 - **Input, pages, data:** `NeonF_HostEvent` / `NeonF_HostFrame` (right button, touch, dropped files, no lost keys), pointer
   shapes, dragging, lists of a million rows, rows that size themselves, page transitions, selectable mixed-style text, charts.
-- **Screen readers & languages:** on Windows every widget describes itself to Narrator, NVDA and other UI Automation
-  programs and can be worked by them; Arabic and Hebrew are drawn and edited from right to left, `Neon_RightToLeft` turns
+- **Screen readers & languages:** every widget describes itself to Narrator, NVDA and other UI Automation programs on
+  Windows and to Orca (AT-SPI) on Linux, and can be worked by them; Arabic and Hebrew are drawn and edited from right to left, `Neon_RightToLeft` turns
   the whole window round (`GlBidi.pbi`, included by `GlUIChrome.pbi`); Chinese, Japanese and Korean input methods.
 - **Gallery & check:** `examples/FlutterGallery.pb` showcases all 9 screens of widgets, pickers, overlays, 42 icons,
   frosted glass, HUD mirroring, pro widgets and coexistence with standard `GlUIChrome`. `python tools/flutter_ui_check.py`

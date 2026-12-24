@@ -116,6 +116,11 @@ Procedure.s Uni(Codes.s)
   For i = 1 To CountString(Codes, " ") + 1 : s + Chr(Val("$" + StringField(Codes, i, " "))) : Next
   ProcedureReturn s
 EndProcedure
+CompilerIf #PB_Compiler_OS = #PB_OS_Windows
+  Global WordReader.s = "Ctrl + Windows + Enter starts and stops Narrator."
+CompilerElse
+  Global WordReader.s = "Super + Alt + S starts and stops Orca."
+CompilerEndIf
 Global RightToLeft.i = 0, WorldSwitch.i = 1, WorldLevel.f = 30.0, WorldTop.i = 0, WorldSel.i = 0, WorldReader.i = 1
 Global ArField.String, HeField.String, JaField.String, WorldArea.String
 Global ArCaret.i = 0, HeCaret.i = 0, JaCaret.i = 0
@@ -669,7 +674,7 @@ Procedure DrawWorldScreen(ox.f, oy.f)
   Neon_Text(*Neon_FontSmall, ox + U(20), oy + U(532), "candidates open under the caret.", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
 
   NeonF_Card(ox + U(584), oy + U(382), U(566), U(204), "Screen reader", #NEONF_CARD_ELEVATED, 2.0, U(SliderRad))
-  Neon_Text(*Neon_FontSmall, ox + U(604), oy + U(436), "Ctrl + Windows + Enter starts and stops Narrator. Tab goes from control to control,", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
+  Neon_Text(*Neon_FontSmall, ox + U(604), oy + U(436), WordReader + " Tab goes from control to control,", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
   Neon_Text(*Neon_FontSmall, ox + U(604), oy + U(456), "and each says what it is, what it is called and how it stands.", *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB)
   NeonF_NameNext("Like this gallery")
   If NeonF_IconButton(ox + U(604), oy + U(494), U(42), #NEONF_ICON_HEART, #False, #NEONF_BTN_TONAL) : StatusMsg = "Thank you" : EndIf

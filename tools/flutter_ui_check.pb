@@ -38,6 +38,7 @@ Procedure MouseUpFrame()
 EndProcedure
 
 OpenConsole()
+SetEnvironmentVariable("GTK_IM_MODULE", "gtk-im-context-simple")      ; Linux: GTK's own composing, whatever is set up here
 
 Global Gadget.i = OpenGLWindow("flutter_ui_check", 1280, 720, #PB_Window_Invisible)
 AssertTrue(Bool(Gadget <> 0), "OpenGLWindow invisible context created")
@@ -1893,6 +1894,50 @@ AssertTrue(Bool(n8 = back8 And FindString(names8, "Alarm|Volume|Name|")), "Going
 call1 = Vt8(*root8, 2) : call1(*root8)
 AssertTrue(Bool(nfUiaLive = live8), "and every one that was made is given back (" + Str(nfUiaLive - live8) + ")")
 nfUiaAsked = #False
+CompilerEndIf
+CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+Define keys7.s
+; --- 11g. GTK's input context, played with keys that nobody presses ---
+ImportC ""
+  ck_event.i(kind.l) As "gdk_event_new"
+  ck_emit(*obj, name.p-utf8, *event, *result) As "g_signal_emit_by_name"
+  ck_children.l(*obj) As "atk_object_get_n_accessible_children"
+  ck_child.i(*obj, which.l) As "atk_object_ref_accessible_child"
+  ck_name.i(*obj) As "atk_object_get_name"
+  ck_act.l(*obj, which.l) As "atk_action_do_action"
+  ck_string.i(*obj, offset.l, unit.l, *from, *till) As "atk_text_get_string_at_offset"
+  ck_ref.i(*obj) As "g_object_ref"
+EndImport
+Procedure ck_send(Sym.l, State.l = 0)
+  Protected *e = ck_event(8), done.l = 0
+  PokeI(*e + 8, ck_ref(nlWindowOf(*nfImWidget))) : PokeL(*e + 24, State) : PokeL(*e + 28, Sym)
+  ck_emit(*nfImTop, "key-press-event", *e, @done)
+EndProcedure
+Procedure Key8(Sym.l, State.l = 0)
+  ck_send(Sym, State) : FrameAt(118, 125) : Field8Frame()
+EndProcedure
+FreshStart() : field8\s = "" : caret8 = 0 : nfHostFrames = #False : nlGrab(*nfImWidget)
+Key8('a') : AssertTrue(Bool(*nfIm And nfTextIn = "" And field8\s = ""), "With no text input a key is the program's own")
+FrameAt(118, 125, #True) : Field8Frame() : FrameAt(118, 125) : Field8Frame()
+Key8('a') : AssertTrue(Bool(nfImeState = 1 And nlFocusOf(*nfImTop) = *nfImWidget And field8\s = "a"), "In a text field it goes through GTK's input context (" + field8\s + ")")
+Key8($55, 5) : Key8('3', 5) : Key8('0', 5) : ok8 = Bool(nfCompText <> "" And nfEdText = "a" + nfCompText And nfEdComp = 1) : t8 = nfCompText
+AssertTrue(Bool(ok8 And FindString(t8, "30") And field8\s = "a"), "What is being put together is shown, and not yet in the text (" + t8 + ")")
+Key8($FF1B) : Key8($FE51) : ok8 = Bool(nfCompText <> "" And field8\s = "a") : Key8('e')
+AssertTrue(Bool(ok8 And H8(field8\s) = "61 E9" And nfCompText = "" And caret8 = 2), "A dead key and a letter go in as one when they are finished (" + H8(field8\s) + ")")
+nfHostFrames = #True : nfResetHost() : ck_send($78) : ck_send($79) : keys7 = "" : ForEach nfKeys() : keys7 + Chr(nfKeys()\Char) : Next
+AssertTrue(Bool(keys7 = "xy" And nfTextIn = ""), "With NeonF_HostFrame each letter is a key of its own (" + keys7 + ")") : nfResetHost()
+; --- 11h. The objects ATK gets ---
+field8\s = "one two" : caret8 = 3 : NeonF_Access() : FrameAt(5, 700) : ReaderFrame() : FrameAt(5, 700) : ReaderFrame()
+Define top8.i, names9.s, *k8, *found8 = 0, a8.l, b8.l, *s8
+For i8 = 0 To nfAccCount - 1 : If nfAcc(i8)\Parent < 0 : top8 + 1 : EndIf : Next
+For i8 = 0 To ck_children(*nlRoot) - 1
+  *k8 = ck_child(*nlRoot, i8) : names9 + PeekS(ck_name(*k8), -1, #PB_UTF8) + "|" : If PeekS(ck_name(*k8), -1, #PB_UTF8) = "Name" : *found8 = *k8 : EndIf
+Next
+AssertTrue(Bool(ck_children(*nlRoot) = top8 And FindString(names9, "Alarm|Volume|Name|")), "The gadget's own object has the tree below it (" + Str(top8) + ")")
+*s8 = ck_string(*found8, 4, 1, @a8, @b8)
+AssertTrue(Bool(PeekS(*s8, -1, #PB_UTF8) = "two" And a8 = 4 And b8 = 7), "A text input is read word by word (" + PeekS(*s8, -1, #PB_UTF8) + ")")
+i8 = sw8 : *k8 = ck_child(*nlRoot, 0) : ck_act(*k8, 0) : FrameAt(5, 700) : NeonF_KeyboardNav(0.016) : ReaderFrame()
+AssertTrue(Bool(sw8 <> i8), "and a switch pressed")
 CompilerEndIf
 NeonF_Access(#False) : FreeMemory(px8)
 

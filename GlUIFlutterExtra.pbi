@@ -280,6 +280,7 @@ Procedure.b NeonF_TextArea(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = "",
     *S\Anchor = 0 : *S\Caret = Len(*Text\s)
     nfEditReplace(*S, *Text, ReplaceString(nfAskText, #CR$, ""), 0, #False) : changed = #True
   EndIf
+  If Enabled And nfAskedCaret(zone, @pos) : nfEditMove(*S, nfClamp(pos, 0, Len(*Text\s)), #False) : EndIf
   If Enabled And Neon_FocusID = ID And nfImeTake(*S, *Text, #True) : changed = #True : EndIf      ; finished as the pointer went elsewhere
   nfEdShown = #False
   focused = nfEditFocus(ID, *S, *Text, over, Neon_Hit(X, Y, W, H), zone, Enabled)
@@ -346,7 +347,7 @@ Procedure.b NeonF_TextArea(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = "",
   If focused And nfAccOn And (key0 Or had <> *Text\s)
     line = nfAreaLine(*S)
     If line <> wasLine And (key0 = #PB_Shortcut_Up Or key0 = #PB_Shortcut_Down Or key0 = #PB_Shortcut_PageUp Or key0 = #PB_Shortcut_PageDown)
-      nfAccAnnounce(nfAreaText(*S, line), #True)
+      nfAccSpell(nfAreaText(*S, line))
     Else
       nfAccCaret(key0, had, *Text\s, was, *S\Caret)
     EndIf
@@ -355,6 +356,7 @@ Procedure.b NeonF_TextArea(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = "",
   If focused : Neon_CaretDrawn = #True : EndIf
 
   nfSayInput(Label, Placeholder, X, Y, W - Neon_S(12.0), H, zone, *Text\s, Enabled, NeonF_OverlayBlocksMouse(), #False, #True)
+  If nfAccOn And Not NeonF_OverlayBlocksMouse() : line = nfAreaLine(*S) : nfSayCaret(*S\Caret, *S\Anchor, *S\LineStart(line), *S\LineStart(line) + *S\LineLen(line)) : EndIf
 
   ; What an input method is putting together stands in the text until it is finished
   Protected shownNow.String, *Now.String = *Text, caretWas.i = *S\Caret, anchorWas.i = *S\Anchor, compAt.i = -1, compLen.i = 0

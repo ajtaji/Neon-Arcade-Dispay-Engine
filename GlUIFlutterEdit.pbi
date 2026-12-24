@@ -594,6 +594,7 @@ Procedure.b nfEditLine(ID.i, *S.nfEditState, *Text.String, *CaretPos.Integer, *f
     *S\Anchor = 0 : *S\Caret = Len(*Text\s)
     nfEditReplace(*S, *Text, ReplaceString(ReplaceString(nfAskText, #CR$, ""), #LF$, " "), 0, Bool(Mask <> "")) : nfEdChanged = #True
   EndIf
+  If Enabled And nfAskedCaret(Zone, @pos) : nfEditMove(*S, nfClamp(pos, 0, Len(*Text\s)), #False) : EndIf
   If Enabled And Neon_FocusID = ID And Mask = "" And Ime      ; finished as the pointer went elsewhere: it still belongs here
     If nfImeTake(*S, *Text, #False) : nfEdChanged = #True : EndIf
   EndIf

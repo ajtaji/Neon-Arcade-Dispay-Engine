@@ -22,6 +22,7 @@ Global NewList nfKeys.nfKeyEvent()
 Global nfHostDown.b = #False, nfHostClick.b = #False, nfHostRight.b = #False
 Global nfHostWheel.i = 0, nfHostFinger.b = #False
 Global nfHostX.i = -1, nfHostY.i = -1
+Global nfHostFrames.b = #False                  ; NeonF_HostFrame gives out the keys kept here
 Global nfSysType.s = "", nfSysData.s = ""       ; dropped by the system, offered to this frame's targets
 Global nfSysNextType.s = "", nfSysNextData.s = ""
 
@@ -201,6 +202,7 @@ EndProcedure
 
 ; Begins a frame with what came in since the last one, in place of Neon_ChromeBeginFrame. KeyNav: Tab moves the focus.
 Procedure NeonF_HostFrame(Dt.f, KeyNav.b = #True)
+  nfHostFrames = #True
   Protected x.i = WindowMouseX(Util_MainWindowID), y.i = WindowMouseY(Util_MainWindowID)
   Protected down.i = Bool(nfHostDown Or nfHostClick), right.i = nfHostRight, wheel.i = nfHostWheel
   Protected code.i, char.i, ctrl.b, shift.b, atStart.i, vx.f, vy.f
@@ -440,10 +442,8 @@ Procedure.b NeonF_DropTarget(X.f, Y.f, W.f, H.f, Types.s, *Content.String, *Type
 EndProcedure
 
 ; ----------------------------------------------------------------------------
-; THE WINDOW'S OWN MESSAGES (Windows): a screen reader's question, and the input methods of Chinese, Japanese and Korean
+; THE WINDOW'S OWN MESSAGES: a screen reader's question, and the input methods of Chinese, Japanese and Korean
 ; ----------------------------------------------------------------------------
-; A program that has its own window procedure for these sets them to #False before the first frame.
-Global NeonF_AccessAuto.b = #True, NeonF_ImeAuto.b = #True
 
 CompilerIf #PB_Compiler_OS = #PB_OS_Windows
 Prototype.i nfImmGet_Type(hwnd.i)
@@ -589,9 +589,100 @@ Procedure nfImeFrame()
 EndProcedure
 
 CompilerElse
-; Linux: GTK's input methods and ATK have to be written where they can be tried.
-Procedure nfHostHook(State.b) : EndProcedure
-Procedure nfImeFrame() : nfImeWanted = #False : nfImeOff = #False : nfTextIn = "" : EndProcedure
+; Linux: GTK's own input context, which IBus, Fcitx, the dead keys and Ctrl+Shift+U stand behind. The window's keys go to
+; it first while a text input of the kit has the keyboard.
+ImportC ""
+  nlImNew() As "gtk_im_multicontext_new"
+  nlImClient(*ctx, *window) As "gtk_im_context_set_client_window"
+  nlImFocusIn(*ctx) As "gtk_im_context_focus_in"
+  nlImFocusOut(*ctx) As "gtk_im_context_focus_out"
+  nlImReset(*ctx) As "gtk_im_context_reset"
+  nlImFilter.l(*ctx, *event) As "gtk_im_context_filter_keypress"
+  nlImCursor(*ctx, *rect) As "gtk_im_context_set_cursor_location"
+  nlImPreedit(*ctx, *str, *attrs, *pos) As "gtk_im_context_get_preedit_string"
+  nlConnect.i(*obj, name.p-utf8, *fn, *what, *gone, flags.l) As "g_signal_connect_data"
+  nlDisconnect(*obj, id.i) As "g_signal_handler_disconnect"
+  nlFree(*mem) As "g_free"
+  nlUnref(*obj) As "g_object_unref"
+  nlTopOf.i(*widget) As "gtk_widget_get_toplevel"
+  nlWindowOf.i(*widget) As "gtk_widget_get_window"
+  nlFocusOf.i(*window) As "gtk_window_get_focus"
+  nlScaleOf.l(*widget) As "gtk_widget_get_scale_factor"
+EndImport
+Global *nfIm = 0, *nfImWidget = 0, *nfImTop = 0, Dim nfImSignal.i(2), nfImeState.i = -1, nfImePX.i = -1, nfImePY.i, nfImePH.i
+
+ProcedureC nlImCommit(*ctx, *text, *what)
+  Protected text.s = PeekS(*text, -1, #PB_UTF8)
+  If nfHostFrames And nfCompText = "" And Len(text) = 1 And Asc(text) >= 32          ; a key like any other: typed, one after the other
+    If ListSize(nfKeys()) < 64 : LastElement(nfKeys()) : AddElement(nfKeys()) : nfKeys()\Char = Asc(text) : EndIf
+  Else
+    nfTextIn + text
+  EndIf
+  nfAccWake()
+EndProcedure
+
+ProcedureC nlImChanged(*ctx, *what)
+  Protected *text = 0, pos.l = 0, i.i
+  nlImPreedit(*ctx, @*text, 0, @pos)
+  nfCompText = "" : If *text : nfCompText = PeekS(*text, -1, #PB_UTF8) : nlFree(*text) : EndIf
+  nfCompCaret = 0                                      ; GTK counts characters, a string its halves of them
+  For i = 1 To Len(nfCompText)
+    If pos <= 0 : Break : EndIf
+    nfCompCaret = i : If (Asc(Mid(nfCompText, i, 1)) & $FC00) <> $D800 : pos - 1 : EndIf
+  Next
+  nfAccWake()
+EndProcedure
+
+ProcedureC.l nlKeyEvent(*window, *event, *what)
+  If *nfIm And nfImeState = 1 And nlFocusOf(*window) = *nfImWidget : ProcedureReturn Bool(nlImFilter(*nfIm, *event) <> 0) : EndIf
+  ProcedureReturn 0
+EndProcedure
+
+ProcedureC.l nlPressEvent(*widget, *event, *what)       ; a button: what is being put together is over
+  If *nfIm And nfCompText <> "" : nlImReset(*nfIm) : nfCompText = "" : nfCompCaret = 0 : EndIf
+  ProcedureReturn 0
+EndProcedure
+
+Procedure nfHostHook(State.b)
+  Protected *widget = 0
+  If State And NeonF_ImeAuto And IsGadget(Util_MainGadgetID) : *widget = GadgetID(Util_MainGadgetID) : EndIf
+  If *widget = *nfImWidget : ProcedureReturn : EndIf
+  If *nfIm
+    If IsWindow(Util_MainWindowID) And IsGadget(Util_MainGadgetID) And *nfImWidget = GadgetID(Util_MainGadgetID)      ; else they went with it
+      nlDisconnect(*nfImTop, nfImSignal(0)) : nlDisconnect(*nfImTop, nfImSignal(1)) : nlDisconnect(*nfImWidget, nfImSignal(2))
+    EndIf
+    nlImClient(*nfIm, 0) : nlUnref(*nfIm) : *nfIm = 0
+  EndIf
+  *nfImWidget = *widget : nfImeState = -1
+  If *widget
+    *nfIm = nlImNew() : *nfImTop = nlTopOf(*widget)
+    nlImClient(*nfIm, nlWindowOf(*widget))
+    nlConnect(*nfIm, "commit", @nlImCommit(), 0, 0, 0) : nlConnect(*nfIm, "preedit-changed", @nlImChanged(), 0, 0, 0)
+    nfImSignal(0) = nlConnect(*nfImTop, "key-press-event", @nlKeyEvent(), 0, 0, 0)
+    nfImSignal(1) = nlConnect(*nfImTop, "key-release-event", @nlKeyEvent(), 0, 0, 0)
+    nfImSignal(2) = nlConnect(*widget, "button-press-event", @nlPressEvent(), 0, 0, 0)
+  EndIf
+EndProcedure
+
+Procedure nfImeFrame()
+  Protected want.i = 0, scale.i, x.i, y.i, h.i, Dim rect.l(3)
+  If nfImeWanted : want = 1 : ElseIf Neon_FocusID And Not nfImeOff : want = 2 : EndIf      ; 2: another kit's field, whose keys come as before
+  nfImeWanted = #False : nfImeOff = #False
+  If want <> 1 : nfTextIn = "" : EndIf
+  If Not *nfIm Or Not NeonF_ImeAuto : ProcedureReturn : EndIf
+  If want <> nfImeState
+    If want = 1 : nlImFocusIn(*nfIm) : ElseIf nfImeState = 1 : nlImReset(*nfIm) : nlImFocusOut(*nfIm) : nfCompText = "" : nfCompCaret = 0 : nfTextIn = "" : EndIf
+    nfImeState = want : nfImePX = -1
+  EndIf
+  If want = 1 And Util_BaseWidth > 0.0 And Util_BaseHeight > 0.0
+    scale = nlScaleOf(*nfImWidget) : If scale < 1 : scale = 1 : EndIf
+    x = (GL_ViewportX + nfImeX * GL_ViewportW / Util_BaseWidth) / scale : y = (GL_ViewportY + nfImeY * GL_ViewportH / Util_BaseHeight) / scale
+    h = nfImeH * GL_ViewportH / Util_BaseHeight / scale
+    If x <> nfImePX Or y <> nfImePY Or h <> nfImePH
+      nfImePX = x : nfImePY = y : nfImePH = h : rect(0) = x : rect(1) = y : rect(2) = 2 : rect(3) = h : nlImCursor(*nfIm, @rect(0))
+    EndIf
+  EndIf
+EndProcedure
 CompilerEndIf
 
 ; ----------------------------------------------------------------------------
@@ -622,6 +713,7 @@ Procedure nfHostFlush()
   EndIf
   nfSysType = "" : nfSysData = ""
   nfHostHook(#True) : nfImeFrame()
+  CompilerIf #PB_Compiler_OS = #PB_OS_Linux : nlAttach() : CompilerEndIf
 
   NeonF_CursorShape = nfCursorFind() : nfCursorWant = -1
   If NeonF_CursorAuto And NeonF_CursorShape <> nfCursorMade And IsGadget(Util_MainGadgetID)

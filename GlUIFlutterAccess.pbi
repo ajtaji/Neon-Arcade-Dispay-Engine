@@ -64,6 +64,8 @@ Structure nfAccNode
   Num.f : MinV.f : MaxV.f : StepV.f
   Pos.i : Count.i                  ; the how manieth of how many
   Level.i                          ; how deep in a tree, from 1
+  Caret.i : Anchor.i               ; in a text input, and the line shown that the caret is in
+  LineA.i : LineB.i
 EndStructure
 
 Structure nfAccText
@@ -89,6 +91,7 @@ Global nfAccFocusID.i = 0                                          ; the thing w
 #nfAskPress = 2
 #nfAskText  = 3
 #nfAskNum   = 4
+#nfAskCaret = 5
 Global nfAsk.i = 0, nfAskZone.i = 0, nfAskText.s = "", nfAskNum.f = 0.0
 Structure nfAskWait
   What.i
@@ -105,6 +108,7 @@ Global nfAccMark.s = "", nfAccMarkNow.s = ""
 
 Declare nfAccAnnounce(Text.s, Now.b = #False)
 Declare nfAccChanged(Tree.b, Focus.b)
+Declare nfAccSync()
 Declare.i nfEditAfter(Text.s, Pos.i)
 Declare nfWordAt(Text.s, Pos.i, *From.Integer, *Till.Integer)
 Declare nfAccTextSeen(X.f, Y.f, W.f, H.f, Text.s)
@@ -112,6 +116,9 @@ Declare nfAccTextSeen(X.f, Y.f, W.f, H.f, Text.s)
 ; Everything here costs next to nothing until a screen reader, or a program like one, looks at the window. A program or a
 ; test can have the tree without one: NeonF_Access().
 Global nfAccOn.b = #False
+
+; A program that answers screen readers, or works with input methods, itself sets these to #False before the first frame.
+Global NeonF_AccessAuto.b = #True, NeonF_ImeAuto.b = #True
 Procedure NeonF_Access(State.b = #True)
   nfAccOn = State
   If State : nbTold = @nfAccTextSeen() : Else : nbTold = 0 : EndIf
@@ -152,6 +159,7 @@ Procedure nfSay(Role.i, Name.s, X.f, Y.f, W.f, H.f, Zone.i = 0, Flags.i = 0, Val
   *N\Role = Role : *N\Name = Name : *N\Value = Value : *N\Help = nfAccNextHelp : nfAccNextHelp = ""
   *N\X = X : *N\Y = Y : *N\W = W : *N\H = H : *N\Zone = Zone : *N\Flags = Flags
   *N\Num = 0.0 : *N\MinV = 0.0 : *N\MaxV = 0.0 : *N\StepV = 0.0 : *N\Pos = 0 : *N\Count = 0 : *N\Level = 0
+  *N\Caret = 0 : *N\Anchor = 0 : *N\LineA = 0 : *N\LineB = -1
   *N\Parent = -1 : If nfAccDepth > 0 : *N\Parent = nfAccStack(nfAccDepth - 1) : EndIf
   If nfScissorDepth > 0
     p = nfScissorDepth - 1 : If p > 31 : p = 31 : EndIf
@@ -201,6 +209,13 @@ Procedure nfSayInput(Label.s, Placeholder.s, X.f, Y.f, W.f, H.f, Zone.i, Value.s
   If Multi : flags | #NEONF_IS_MULTILINE : EndIf
   nfSay(role, Label, X, Y, W, H, Zone, flags, Value, #True)
   If nfSaidCount > was And nfSaid(nfSaidCount - 1)\Help = "" : nfSaid(nfSaidCount - 1)\Help = Placeholder : EndIf
+EndProcedure
+
+; Where the caret of the text input said last is. LineB -1: all its text is one line
+Procedure nfSayCaret(Caret.i, Anchor.i, LineA.i = 0, LineB.i = -1)
+  If nfSaidCount <= 0 Or Not nfAccOn : ProcedureReturn : EndIf
+  nfSaid(nfSaidCount - 1)\Caret = Caret : nfSaid(nfSaidCount - 1)\Anchor = Anchor
+  nfSaid(nfSaidCount - 1)\LineA = LineA : nfSaid(nfSaidCount - 1)\LineB = LineB
 EndProcedure
 
 Procedure nfSayHelp(Text.s)
@@ -271,17 +286,26 @@ Procedure.s nfAccLetter(Text.s, Pos.i)
   ProcedureReturn c
 EndProcedure
 
+; On Linux the screen reader asks for these itself (AtkText)
+Procedure nfAccSpell(Text.s)
+  CompilerIf #PB_Compiler_OS = #PB_OS_Windows
+    nfAccAnnounce(Text, #True)
+  CompilerElse
+    nfAccSaid = Text
+  CompilerEndIf
+EndProcedure
+
 Procedure nfAccCaret(Key.i, Before.s, Now.s, Was.i, Caret.i)
   Protected lo.i, hi.i, n.i = Len(Before) - Len(Now)
   Select Key
-    Case #PB_Shortcut_Back   : If n > 0 And n <= 64 And Caret < Was : nfAccAnnounce(ReplaceString(Mid(Before, Caret + 1, n), " ", NeonF_WordSpace), #True) : EndIf
-    Case #PB_Shortcut_Delete : If n > 0 And Caret < Len(Now) : nfAccAnnounce(nfAccLetter(Now, Caret), #True) : EndIf
+    Case #PB_Shortcut_Back   : If n > 0 And n <= 64 And Caret < Was : nfAccSpell(ReplaceString(Mid(Before, Caret + 1, n), " ", NeonF_WordSpace)) : EndIf
+    Case #PB_Shortcut_Delete : If n > 0 And Caret < Len(Now) : nfAccSpell(nfAccLetter(Now, Caret)) : EndIf
     Case #PB_Shortcut_Left, #PB_Shortcut_Right, #PB_Shortcut_Home, #PB_Shortcut_End
       If Caret = Was Or Caret >= Len(Now) : ProcedureReturn : EndIf
       If Neon_KeyCtrl And (Key = #PB_Shortcut_Left Or Key = #PB_Shortcut_Right)
-        nfWordAt(Now, Caret, @lo, @hi) : nfAccAnnounce(Mid(Now, Caret + 1, hi - Caret), #True)
+        nfWordAt(Now, Caret, @lo, @hi) : nfAccSpell(Mid(Now, Caret + 1, hi - Caret))
       Else
-        nfAccAnnounce(nfAccLetter(Now, Caret), #True)
+        nfAccSpell(nfAccLetter(Now, Caret))
       EndIf
   EndSelect
 EndProcedure
@@ -427,6 +451,14 @@ Procedure nfAccBuild()
       EndIf
     EndIf
   Next
+  kind = (nav >> 42) & $3FFFFF
+  If focus = 0 And Neon_FocusID = 0 And Neon_NavOn And ((kind >= 20 And kind <= 22) Or kind = 42 Or kind = 43)
+    ; known by its place, and that is moving: a dialog coming up
+    cx = Neon_NavX + Neon_NavW * 0.5 : cy = Neon_NavY + Neon_NavH * 0.5
+    For i = 0 To nfAccCount - 1
+      If ((nfAcc(i)\Zone >> 42) & $3FFFFF) = kind And cx >= nfAcc(i)\X And cx < nfAcc(i)\X + nfAcc(i)\W And cy >= nfAcc(i)\Y And cy < nfAcc(i)\Y + nfAcc(i)\H : focus = nfAcc(i)\ID : EndIf
+    Next
+  EndIf
   nfSaidCount = 0 : nfAccTextCount = 0 : nfAccDepth = 0 : nfAccNextName = "" : nfAccNextHelp = ""
   ; a dialog that has just come up is spoken with what stands under its title
   t = 0
@@ -442,6 +474,7 @@ Procedure nfAccBuild()
     nfAccChanged(Bool(sum <> lastSum), i)
     lastSum = sum
   EndIf
+  nfAccSync()
 EndProcedure
 
 Procedure.i nfAccFind(ID.i)
@@ -465,6 +498,12 @@ EndProcedure
 Procedure.b nfAskedNum(Zone.i, *Num.Float)
   If nfAsk <> #nfAskNum Or nfAskZone <> Zone : ProcedureReturn #False : EndIf
   *Num\f = nfAskNum : nfAsk = #nfAskNone
+  ProcedureReturn #True
+EndProcedure
+
+Procedure.b nfAskedCaret(Zone.i, *Pos.Integer)
+  If nfAsk <> #nfAskCaret Or nfAskZone <> Zone : ProcedureReturn #False : EndIf
+  *Pos\i = nfAskNum : nfAsk = #nfAskNone
   ProcedureReturn #True
 EndProcedure
 
@@ -980,8 +1019,8 @@ Procedure nfAccAnnounce(Text.s, Now.b = #False)
   nfUiaRelease(*made)
 EndProcedure
 
+Procedure nfAccSync() : EndProcedure
+
 CompilerElse
-; Linux gives such a tree out through ATK, which has to be written where it can be tried: until then nobody is told.
-Procedure nfAccChanged(Tree.b, Focus.b) : EndProcedure
-Procedure nfAccAnnounce(Text.s, Now.b = #False) : nfAccSaid = Text : EndProcedure
+  XIncludeFile #PB_Compiler_FilePath + "GlUIFlutterAccessLinux.pbi"
 CompilerEndIf

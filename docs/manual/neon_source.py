@@ -29,6 +29,7 @@ MODULES = ["GlTypes.pbi", "GlUtilities.pbi", "GlSpriteFunctions.pbi", "GlMath.pb
            "GlClock.pbi", "GlMemoryWatch.pbi", "GlTiles.pbi", "GlPalette.pbi", "GlLayers.pbi",
            "GlUI.pbi", "GlUIChrome.pbi", "GlBidi.pbi", "GlUIFlutter.pbi", "GlUIFlutterEdit.pbi", "GlUIFlutterNav.pbi",
            "GlUIFlutterExtra.pbi", "GlUIFlutterPro.pbi", "GlUIFlutterHost.pbi", "GlUIFlutterView.pbi", "GlUIFlutterAccess.pbi",
+           "GlUIFlutterAccessLinux.pbi",
            "Gl3D.pbi", "Gl3DMath.pbi", "Gl3DMesh.pbi",
            "Gl3DLoader.pbi", "Gl3DRender.pbi", "Gl3DAnimation.pbi", "GlNet.pbi"]
 

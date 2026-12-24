@@ -880,8 +880,8 @@ GL_ViewportX = 0 : GL_ViewportY = 0 : GL_ViewportW = 1280 : GL_ViewportH = 720
 ; 7g. Password ObscureText edits real text and blocks Ctrl+C clipboard leakage
 Define pwTxt.String : pwTxt\s = "ab"
 Define pwCar.i = 2
-Define ClipWas.s = GetClipboardText()      ; put back at the end
-SetClipboardText("SAFE_CLIP")
+Define ClipWas.s = nbClipGet()      ; put back at the end
+nbClipPut("SAFE_CLIP")
 MouseUpFrame()
 Neon_ChromeBeginFrame(150, 120, #True, 0, 0, 0, 0.016)
 NeonF_TextField(310, 100, 100, 220, 40, @pwTxt, "Password", "", #NEONF_FIELD_OUTLINED, @pwCar, #True, #True)
@@ -897,7 +897,7 @@ Neon_ChromeBeginFrame(150, 120, #False, 0, #PB_Shortcut_C, 0, 0.016)
 Neon_KeyCtrl = #True
 NeonF_TextField(310, 100, 100, 220, 40, @pwTxt, "Password", "", #NEONF_FIELD_OUTLINED, @pwCar, #True, #True)
 Neon_ChromeEndFrame()
-AssertTrue(Bool(GetClipboardText() = "SAFE_CLIP"), "ObscureText blocks Ctrl+C clipboard copy")
+AssertTrue(Bool(nbClipGet() = "SAFE_CLIP"), "ObscureText blocks Ctrl+C clipboard copy")
 
 ; 7h. NeonF_SwitchTile toggles on left-title click AND right-switch click
 Define swtVal.i = 0
@@ -996,7 +996,7 @@ AssertTrue(Bool(edText\s = "program"), "Text set by the program ends the undo hi
 Define dx1.f = 114 + GetGLTextWidth(*Neon_FontUI, "p"), dx2.f = 114 + GetGLTextWidth(*Neon_FontUI, "prog")
 FrameAt(dx1, 120, #True) : FieldFrame(@edText) : FrameAt(dx2, 120, #True) : FieldFrame(@edText) : FrameAt(dx2, 120) : FieldFrame(@edText)
 KeyFrame(#PB_Shortcut_X, 0, #True) : FieldFrame(@edText)
-AssertTrue(Bool(edText\s = "pram" And GetClipboardText() = "rog"), "Dragging selects and Ctrl+X cuts just that (" + edText\s + ")")
+AssertTrue(Bool(edText\s = "pram" And nbClipGet() = "rog"), "Dragging selects and Ctrl+X cuts just that (" + edText\s + ")")
 KeyFrame(#PB_Shortcut_V, 0, #True) : FieldFrame(@edText)
 AssertTrue(Bool(edText\s = "program"), "Ctrl+V puts it back at the caret")
 Define pwText.String : pwText\s = "pw"
@@ -1302,7 +1302,7 @@ If *rt5 And *px5
 EndIf
 If *rt5 : GL_FreeRenderTarget(*rt5) : EndIf
 If *px5 : FreeMemory(*px5) : EndIf
-SetClipboardText(ClipWas)
+nbClipPut(ClipWas)
 Util_BaseWidth = 1280 : Util_BaseHeight = 720
 GL_ViewportX = 0 : GL_ViewportY = 0 : GL_ViewportW = 1280 : GL_ViewportH = 720
 
@@ -1601,10 +1601,10 @@ AssertTrue(Bool(linkName = "help"), "A link gives its name")
 FrameAt(5, 700) : RichFrame(rich7)
 FrameAt(103, 105, #True) : RichFrame(rich7) : FrameAt(103, 105) : RichFrame(rich7) : FrameAt(103, 105, #True) : RichFrame(rich7) : FrameAt(103, 105) : RichFrame(rich7)
 KeyFrame('C', 0, #True) : RichFrame(rich7)
-AssertTrue(Bool(GetClipboardText() = "Plain"), "A double click and Ctrl+C copy a word (" + GetClipboardText() + ")")
+AssertTrue(Bool(nbClipGet() = "Plain"), "A double click and Ctrl+C copy a word (" + nbClipGet() + ")")
 FrameAt(101, 108, #True) : RichFrame(rich7) : FrameAt(355, 100 + *rs7\Height - 6, #True) : RichFrame(rich7) : FrameAt(355, 100 + *rs7\Height - 6) : RichFrame(rich7)
 KeyFrame('C', 0, #True) : RichFrame(rich7)
-AssertTrue(Bool(GetClipboardText() = *rs7\Plain), "A drag selects over lines and styles")
+AssertTrue(Bool(nbClipGet() = *rs7\Plain), "A drag selects over lines and styles")
 
 ; --- 10p. Charts ---
 AssertTrue(Bool(nfChartNumber(12500, 500) = "12,500" And nfChartNumber(250000, 50000) = "250K" And nfChartNumber(0.25, 0.05) = "0.25" And nfChartNumber(-1500000, 500000) = "-1.5M"), "Numbers of an axis are short and even")
@@ -1859,9 +1859,17 @@ Ask8(#nfAskPress, "Send it") : AssertTrue(Bool(pressed8 = "send"), "A button is 
 Ask8(#nfAskPress, "Row 4") : AssertTrue(Bool(pressed8 = "row 4" And list8 = 2), "A row out of sight comes into view and is pressed (" + pressed8 + ", " + Str(list8) + ")")
 nfAccAsk(#nfAskText, Zone8("Name"), "Cleo") : nfAccAsk(#nfAskFocus, Zone8("Alarm")) : For i8 = 1 To 3 : FrameAt(5, 700) : NeonF_KeyboardNav(0.016) : ReaderFrame() : Next
 AssertTrue(Bool(field8\s = "Cleo" And nfAcc(nfAccFind(nfAccFocusID))\Name = "Alarm"), "Two things asked for at once are both done")
-Ask8(#nfAskFocus, "Name") : KeyFrame(#PB_Shortcut_Home, 0) : NeonF_KeyboardNav(0.016) : ReaderFrame() : t8 = nfAccSaid : KeyFrame(#PB_Shortcut_Right, 0) : NeonF_KeyboardNav(0.016) : ReaderFrame()
-AssertTrue(Bool(t8 = "C" And nfAccSaid = "l"), "The caret says the letter it comes to (" + t8 + ", " + nfAccSaid + ")")
-KeyFrame(#PB_Shortcut_Back, 0) : NeonF_KeyboardNav(0.016) : ReaderFrame() : AssertTrue(Bool(nfAccSaid = "C" And field8\s = "leo"), "and the one that is deleted")
+Procedure.s Letter8()                ; the letter a reader finds at the caret of the field "Name"
+  Protected i.i, a.i, b.i
+  For i = 0 To nfAccCount - 1 : If nfAcc(i)\Name = "Name" : Break : EndIf : Next
+  nfAccPiece(i, nfAccTextOf(i), nfAcc(i)\Caret, 0, @a, @b)
+  ProcedureReturn Mid(nfAccTextOf(i), a + 1, b - a)
+EndProcedure
+Ask8(#nfAskFocus, "Name") : KeyFrame(#PB_Shortcut_Home, 0) : NeonF_KeyboardNav(0.016) : ReaderFrame() : t8 = Letter8() : KeyFrame(#PB_Shortcut_Right, 0) : NeonF_KeyboardNav(0.016) : ReaderFrame()
+AssertTrue(Bool(t8 = "C" And Letter8() = "l"), "A reader finds the letter the caret comes to (" + t8 + ", " + Letter8() + ")")
+KeyFrame(#PB_Shortcut_Back, 0) : NeonF_KeyboardNav(0.016) : ReaderFrame() : AssertTrue(Bool(Letter8() = "l" And field8\s = "leo"), "and what is there after one is deleted")
+nfAccAsk(#nfAskCaret, Zone8("Name"), "1", 3) : For i8 = 1 To 2 : FrameAt(5, 700) : NeonF_KeyboardNav(0.016) : ReaderFrame() : Next
+AssertTrue(Bool(nfEdits("801")\Anchor = 1 And nfEdits("801")\Caret = 3), "It can select a piece")
 Ask8(#nfAskPress, "Colour") : KeyFrame(#PB_Shortcut_Down, 0) : NeonF_KeyboardNav(0.016) : ReaderFrame()
 AssertTrue(Bool(nfAccSaid = "Green" And Told8("Alarm") = ""), "In an open list the arrows say where they are, and what is behind it is silent (" + nfAccSaid + ")")
 KeyFrame(#PB_Shortcut_Escape, 0) : NeonF_KeyboardNav(0.016) : ReaderFrame() : FrameAt(5, 700) : ReaderFrame()
@@ -1893,11 +1901,40 @@ For i8 = 0 To nfAccCount - 1 : If nfAcc(i8)\Parent < 0 : back8 + 1 : EndIf : Nex
 AssertTrue(Bool(n8 = back8 And FindString(names8, "Alarm|Volume|Name|")), "Going from one to the next finds them all, in order (" + Str(n8) + " of " + Str(back8) + ")")
 call1 = Vt8(*root8, 2) : call1(*root8)
 AssertTrue(Bool(nfUiaLive = live8), "and every one that was made is given back (" + Str(nfUiaLive - live8) + ")")
+; --- 11g. Reading in a text area, as a screen reader does ---
+Procedure.s Got8(*range)            ; its words
+  Protected call.Vt3_Type = Vt8(*range, 12), *b, s.s
+  call(*range, -1, @*b) : If *b : s = PeekS(*b) : SysFreeString_(*b) : EndIf
+  ProcedureReturn s
+EndProcedure
+Prototype.i Vt4_Type(*This, unit.l, count.l, *moved)
+Define opt8.l, *n8, *t8, *r8, *q8, *sa8, move8.Vt4_Type, moved8.l, s8.s, rects8.nfUiaRect, *d8
+nfUiaOptions(*root8, @opt8) : AssertTrue(Bool(opt8 & 2 And Not opt8 & 1), "The kit is a server side provider: Windows drops the events of any other")
+area8\s = "Up and down" + #LF$ + "a second line that is too long for the box it stands in" : FreshStart() : FrameAt(130, 110, #True) : Area8Frame() : FrameAt(130, 110) : Area8Frame() : FrameAt(130, 110) : Area8Frame()
+For i8 = 0 To nfAccCount - 1 : If nfAcc(i8)\Name = "Notes" : *n8 = nfUiaMake(nfAcc(i8)\ID) : Break : EndIf : Next
+live8 = nfUiaLive : nfUiaAsked = #False           ; nobody outside is told anything meanwhile: they would keep objects for a while
+nfUiaPattern(*n8, 10014, @*t8) : AssertTrue(Bool(*t8 <> 0), "A text area can be read place by place")
+call2 = Vt8(*t8, 7) : call2(*t8, @*r8) : AssertTrue(Bool(Got8(*r8) = area8\s), "all of it")
+call3 = Vt8(*r8, 5) : call3 = 0 : nfReadSetEnd(*r8, 1, 0)
+call2 = Vt8(*r8, 6) : call2(*r8, 2) : s8 = Got8(*r8) : move8 = Vt8(*r8, 13) : move8(*r8, 2, 3, @moved8) : s8 + "|" + Str(moved8) + "|" + ReplaceString(Got8(*r8), #LF$, "/") : move8(*r8, 2, 2, @moved8) : s8 + "|" + Got8(*r8) : move8(*r8, 2, -1, @moved8) : s8 + "|" + Got8(*r8)
+AssertTrue(Bool(s8 = "Up |3|/|second |a "), "word by word, there and back (" + s8 + ")")
+nfReadSetEnd(*r8, 0, 0) : nfReadSetEnd(*r8, 1, 0) : call2(*r8, 3) : s8 = ReplaceString(Got8(*r8), #LF$, "/") : move8(*r8, 3, 1, @moved8) : t8 = Got8(*r8) : move8(*r8, 3, 1, @moved8)
+AssertTrue(Bool(s8 = "Up and down/" And nfEdits("802")\LineCount >= 3 And t8 = Mid(area8\s, nfEdits("802")\LineStart(1) + 1, nfEdits("802")\LineLen(1)) And moved8 = 1), "line by line, as they are shown (" + s8 + ", " + t8 + ")")
+nfReadRects(*r8, @*sa8) : *d8 = 0 : nfSafeData(*sa8, @*d8) : CopyMemory(*d8, @rects8, 32) : nfSafeUn(*sa8)
+Define ax8.f, ay8.f, aw8.f, ah8.f, *u8.nfReadRange = *r8 : ok8 = nfLineSpot(802, area8\s, 2, *u8\From, *u8\Till, @ax8, @ay8, @aw8, @ah8)
+AssertTrue(Bool(ok8 And ay8 > 100 + nfEdits("802")\DrawH * 1.9 And aw8 > 10 And Near(rects8\width, aw8, 1) And nfTextHit(802, area8\s, ax8 + 1, ay8 + 3) = *u8\From), "It is known where a line stands, and what stands at a place (" + StrF(ax8, 0) + ", " + StrF(ay8, 0) + ", " + StrF(aw8, 0) + ")")
+Define what8.s = "SECOND" : nfReadSetEnd(*r8, 0, 0) : nfReadSetEnd(*r8, 1, 999) : nfReadFind(*r8, @what8, 0, 1, @*q8) : AssertTrue(Bool(*q8 And Got8(*q8) = "second"), "Words are found")
+call1 = Vt8(*q8, 16) : call1(*q8) : FrameAt(130, 110) : Area8Frame() : FrameAt(130, 110) : Area8Frame() : nfReadRelease(*q8) : nfTextSelected(*t8, @*sa8)
+AssertTrue(Bool(Mid(area8\s, nfEdits("802")\Anchor + 1, nfEdits("802")\Caret - nfEdits("802")\Anchor) = "second"), "and selected")
+CallFunction(nfOleLib, "SafeArrayDestroy", *sa8) : nfReadRelease(*r8) : nfUiaRelease(*t8)
+AssertTrue(Bool(nfUiaLive = live8), "Every piece is given back (" + Str(nfUiaLive - live8) + ")") : nfUiaRelease(*n8)
+FrameAt(5, 700) : field8\s = "secret" : Field8Frame(#True) : For i8 = 0 To nfAccCount - 1 : If nfAcc(i8)\Name = "Name" : Break : EndIf : Next
+AssertTrue(Bool(Not nfUiaReads(i8)), "A password is not read")
 nfUiaAsked = #False
 CompilerEndIf
 CompilerIf #PB_Compiler_OS = #PB_OS_Linux
 Define keys7.s
-; --- 11g. GTK's input context, played with keys that nobody presses ---
+; --- 11h. GTK's input context, played with keys that nobody presses ---
 ImportC ""
   ck_event.i(kind.l) As "gdk_event_new"
   ck_emit(*obj, name.p-utf8, *event, *result) As "g_signal_emit_by_name"
@@ -1926,7 +1963,7 @@ Key8($FF1B) : Key8($FE51) : ok8 = Bool(nfCompText <> "" And field8\s = "a") : Ke
 AssertTrue(Bool(ok8 And H8(field8\s) = "61 E9" And nfCompText = "" And caret8 = 2), "A dead key and a letter go in as one when they are finished (" + H8(field8\s) + ")")
 nfHostFrames = #True : nfResetHost() : ck_send($78) : ck_send($79) : keys7 = "" : ForEach nfKeys() : keys7 + Chr(nfKeys()\Char) : Next
 AssertTrue(Bool(keys7 = "xy" And nfTextIn = ""), "With NeonF_HostFrame each letter is a key of its own (" + keys7 + ")") : nfResetHost()
-; --- 11h. The objects ATK gets ---
+; --- 11i. The objects ATK gets ---
 field8\s = "one two" : caret8 = 3 : NeonF_Access() : FrameAt(5, 700) : ReaderFrame() : FrameAt(5, 700) : ReaderFrame()
 Define top8.i, names9.s, *k8, *found8 = 0, a8.l, b8.l, *s8
 For i8 = 0 To nfAccCount - 1 : If nfAcc(i8)\Parent < 0 : top8 + 1 : EndIf : Next
@@ -1946,7 +1983,8 @@ NeonF_Access(#False) : FreeMemory(px8)
 ; ----------------------------------------------------------------------------
 NewList faces12.s()
 Define n12.i = Neon_FaceList(faces12()), mono12.i, was12.s, order12.b = #True, sys12.s = Neon_SystemFace()
-ForEach faces12() : If was12 <> "" And CompareMemoryString(@was12, @faces12(), #PB_String_NoCase) > 0 : order12 = #False : EndIf : was12 = faces12() : Next
+Define now12.s
+ForEach faces12() : now12 = faces12() : If was12 <> "" And CompareMemoryString(@was12, @now12, #PB_String_NoCase) > 0 : order12 = #False : EndIf : was12 = now12 : Next
 mono12 = Neon_FaceList(faces12(), #True)
 AssertTrue(Bool(n12 > 3 And mono12 > 0 And mono12 < n12 And order12), "The faces of the machine are listed in order, the monospaced ones by themselves (" + Str(n12) + ", " + Str(mono12) + ")")
 AssertTrue(Bool(sys12 <> "" And Neon_FaceInstalled(sys12) And Neon_FaceInstalled(LCase(sys12)) And Not Neon_FaceInstalled("No Such Face 12")), "The user's interface font is known, and there (" + sys12 + ")")
@@ -1978,7 +2016,7 @@ CompilerEndIf
 Neon_UseFaceSet(#NEON_FACES_WINDOWS)
 
 FreeMemory(*px7)
-SetClipboardText(ClipWas)
+nbClipPut(ClipWas)
 
 NeonF_Shutdown()
 

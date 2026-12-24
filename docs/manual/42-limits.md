@@ -48,7 +48,6 @@ These are open questions of design, not faults the engine's checks report.
 - Styles in a `NeonF_RichText` do not add up: there is no bold italic.
 - The arcade kit (`GlUI.pbi`) describes nothing, and the controls of the standard kit are called by the texts in them, without their state.
 - The screen reader side has been proved with the client libraries of UI Automation and AT-SPI, the input methods with stand-ins and with GTK's own composing: not yet with a person using Narrator, NVDA or Orca, or a Japanese, Chinese or Korean keyboard.
-- On Windows a screen reader is told the letter, word or line the caret comes to; it cannot read a field's text by itself place by place, only as a whole. On Linux it can.
 - Text from right to left follows the Unicode algorithm without its embedding and isolate characters. Vowel marks of Arabic and Hebrew are kept in the text but not drawn, and Arabic letters outside the font's presentation forms (some of Pashto, Sindhi and others have none; Persian and Urdu have theirs) do not join.
 - `Neon_TextInput` of the standard kit edits from left to right only; `NeonF_TextField` and `NeonF_TextArea` go both ways. `GlUI.pbi` is not turned round.
 

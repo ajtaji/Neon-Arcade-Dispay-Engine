@@ -37,7 +37,7 @@ The optional curved Material-style UI kit (chapter 12 introduces it). Include it
 | `NeonF_RowX`, `NeonF_RowY`, `NeonF_RowW`, `NeonF_RowH` | where the row is that `NeonF_ListNext` or `NeonF_TableNext` gave last, for a program that draws it itself |
 | `NeonF_WordCut`, `NeonF_WordCopy`, `NeonF_WordPaste`, `NeonF_WordSelectAll`, `NeonF_WordOther` | the words the kit writes itself, in the menu of a text input and for the rest of a pie chart; a program may set them in its own language |
 | `NeonF_WordMonths`, `NeonF_WordWeekdays`, `NeonF_WordAmPm` | the words of the calendar and the clock, with `\|` between them; the week begins with Sunday |
-| `NeonF_WordIcons`, `NeonF_WordClear`, `NeonF_WordRemove`, `NeonF_WordIncrease`, `NeonF_WordDecrease`, `NeonF_WordFromTo`, `NeonF_WordDivider`, `NeonF_WordSpace`, `NeonF_WordSorted`, `NeonF_WordColourParts`, `NeonF_WordTime` | words only a screen reader is given: what each icon means (in the order of `#NEONF_ICON_`), and what has no text of its own on the screen. A program in another language sets them too |
+| `NeonF_WordIcons`, `NeonF_WordClear`, `NeonF_WordRemove`, `NeonF_WordIncrease`, `NeonF_WordDecrease`, `NeonF_WordFromTo`, `NeonF_WordDivider`, `NeonF_WordSorted`, `NeonF_WordColourParts`, `NeonF_WordTime` | words only a screen reader is given: what each icon means (in the order of `#NEONF_ICON_`), and what has no text of its own on the screen. A program in another language sets them too |
 | `NeonF_AccessAuto`, `NeonF_ImeAuto` | `#True` at the start: the kit answers screen readers and works with input methods, on Windows through the OpenGL gadget's window procedure, on Linux through GTK. A program that does this itself sets them to `#False` before the first frame |
 | `NeonF_KeyShift` | Shift is held for this frame's key or click. The keyboard is asked as well, so a host needs it only for a pad or a replay; set it after `Neon_ChromeBeginFrame`, as `Neon_KeyCtrl`. `NeonF_OverlayEnd` clears it |
 | `NeonF_LogOn` | `#True` while curved primitives are being recorded into `NeonF_Log()` |
@@ -746,7 +746,7 @@ The colour of `Slot` 0 to 7 for the active theme. The order is chosen so that ne
 
 ## Screen readers
 
-Every widget of the kit tells screen readers - on Windows Narrator, NVDA and others that use UI Automation, on Linux Orca and others that use AT-SPI - what it is, what it is called, its value and its state, and does what they ask: press, toggle, set a value or a text, take the focus, open and close. A program has to do nothing for it but call `NeonF_KeyboardNav` or `NeonF_HostFrame` in every frame. Texts drawn with `Neon_Text` are read as they stand, and a hot zone of the program's own is called by the text drawn in it. Until something asks, all this costs next to nothing.
+Every widget of the kit tells screen readers - on Windows Narrator, NVDA and others that use UI Automation, on Linux Orca and others that use AT-SPI - what it is, what it is called, its value and its state, and does what they ask: press, toggle, set a value or a text, take the focus, open and close. A text input can be read by letters, words and lines, and a piece of it selected; a password never. A program has to do nothing for it but call `NeonF_KeyboardNav` or `NeonF_HostFrame` in every frame. Texts drawn with `Neon_Text` are read as they stand, and a hot zone of the program's own is called by the text drawn in it. Until something asks, all this costs next to nothing.
 
 ### NeonF_NameNext
 

@@ -64,8 +64,8 @@ Structure nfAccNode
   Num.f : MinV.f : MaxV.f : StepV.f
   Pos.i : Count.i                  ; the how manieth of how many
   Level.i                          ; how deep in a tree, from 1
-  Caret.i : Anchor.i               ; in a text input, and the line shown that the caret is in
-  LineA.i : LineB.i
+  Caret.i : Anchor.i               ; in a text input
+  Edit.i                           ; its ID: how it broke its lines, and where they are
 EndStructure
 
 Structure nfAccText
@@ -111,6 +111,9 @@ Declare nfAccChanged(Tree.b, Focus.b)
 Declare nfAccSync()
 Declare.i nfEditAfter(Text.s, Pos.i)
 Declare nfWordAt(Text.s, Pos.i, *From.Integer, *Till.Integer)
+Declare.b nfLineOf(Edit.i, Text.s, Pos.i, *A.Integer, *B.Integer)
+Declare.b nfLineSpot(Edit.i, Text.s, Line.i, A.i, B.i, *X.Float, *Y.Float, *W.Float, *H.Float)
+Declare.i nfTextHit(Edit.i, Text.s, X.f, Y.f)
 Declare nfAccTextSeen(X.f, Y.f, W.f, H.f, Text.s)
 
 ; Everything here costs next to nothing until a screen reader, or a program like one, looks at the window. A program or a
@@ -129,7 +132,7 @@ Global NeonF_WordIcons.s = "|Add|Close|Done|Play|Edit|Search|Menu|Settings|Open|
                            "Star|Heart|Refresh|Information|Warning|Lock|Show|Volume|Download|Upload|More|Less|Copy|Pause|Power|Security|List|" +
                            "Web|Colour|Wi-Fi|Adjust|Notifications|Expand"
 Global NeonF_WordClear.s = "Clear", NeonF_WordRemove.s = "Remove", NeonF_WordIncrease.s = "Increase", NeonF_WordDecrease.s = "Decrease"
-Global NeonF_WordFromTo.s = "from|to", NeonF_WordDivider.s = "Divider", NeonF_WordSpace.s = "space", NeonF_WordSorted.s = "sorted down|sorted up"
+Global NeonF_WordFromTo.s = "from|to", NeonF_WordDivider.s = "Divider", NeonF_WordSorted.s = "sorted down|sorted up"
 Global NeonF_WordColourParts.s = "Saturation and brightness|Hue|Opacity", NeonF_WordTime.s = "Hour|Minute"
 
 
@@ -159,7 +162,7 @@ Procedure nfSay(Role.i, Name.s, X.f, Y.f, W.f, H.f, Zone.i = 0, Flags.i = 0, Val
   *N\Role = Role : *N\Name = Name : *N\Value = Value : *N\Help = nfAccNextHelp : nfAccNextHelp = ""
   *N\X = X : *N\Y = Y : *N\W = W : *N\H = H : *N\Zone = Zone : *N\Flags = Flags
   *N\Num = 0.0 : *N\MinV = 0.0 : *N\MaxV = 0.0 : *N\StepV = 0.0 : *N\Pos = 0 : *N\Count = 0 : *N\Level = 0
-  *N\Caret = 0 : *N\Anchor = 0 : *N\LineA = 0 : *N\LineB = -1
+  *N\Caret = 0 : *N\Anchor = 0 : *N\Edit = 0
   *N\Parent = -1 : If nfAccDepth > 0 : *N\Parent = nfAccStack(nfAccDepth - 1) : EndIf
   If nfScissorDepth > 0
     p = nfScissorDepth - 1 : If p > 31 : p = 31 : EndIf
@@ -211,11 +214,10 @@ Procedure nfSayInput(Label.s, Placeholder.s, X.f, Y.f, W.f, H.f, Zone.i, Value.s
   If nfSaidCount > was And nfSaid(nfSaidCount - 1)\Help = "" : nfSaid(nfSaidCount - 1)\Help = Placeholder : EndIf
 EndProcedure
 
-; Where the caret of the text input said last is. LineB -1: all its text is one line
-Procedure nfSayCaret(Caret.i, Anchor.i, LineA.i = 0, LineB.i = -1)
+; Where the caret of the text input said last is
+Procedure nfSayCaret(Edit.i, Caret.i, Anchor.i)
   If nfSaidCount <= 0 Or Not nfAccOn : ProcedureReturn : EndIf
-  nfSaid(nfSaidCount - 1)\Caret = Caret : nfSaid(nfSaidCount - 1)\Anchor = Anchor
-  nfSaid(nfSaidCount - 1)\LineA = LineA : nfSaid(nfSaidCount - 1)\LineB = LineB
+  nfSaid(nfSaidCount - 1)\Edit = Edit : nfSaid(nfSaidCount - 1)\Caret = Caret : nfSaid(nfSaidCount - 1)\Anchor = Anchor
 EndProcedure
 
 Procedure nfSayHelp(Text.s)
@@ -278,36 +280,38 @@ Procedure nfAccTextSeen(X.f, Y.f, W.f, H.f, Text.s)
 EndProcedure
 
 
-; What moved the caret is spoken as a text input of the system would have it: the character it stands before, the word, or
-; what was deleted. What is typed the screen reader hears from the keyboard itself.
-Procedure.s nfAccLetter(Text.s, Pos.i)
-  Protected c.s = Mid(Text, Pos + 1, nfEditAfter(Text, Pos) - Pos)
-  If c = " " : c = NeonF_WordSpace : EndIf
-  ProcedureReturn c
+; What there is to read in a text input or a styled text, and the piece of it around a place: 0 a character, 1 a word with
+; the spaces after it, 2 the line as it is shown, 3 a paragraph, 4 all. A line has its line break with it.
+Procedure.s nfAccTextOf(Index.i)
+  If nfAcc(Index)\Role = #NEONF_ROLE_DOCUMENT : ProcedureReturn nfAcc(Index)\Name : EndIf
+  ProcedureReturn nfAcc(Index)\Value
 EndProcedure
 
-; On Linux the screen reader asks for these itself (AtkText)
-Procedure nfAccSpell(Text.s)
-  CompilerIf #PB_Compiler_OS = #PB_OS_Windows
-    nfAccAnnounce(Text, #True)
-  CompilerElse
-    nfAccSaid = Text
-  CompilerEndIf
-EndProcedure
-
-Procedure nfAccCaret(Key.i, Before.s, Now.s, Was.i, Caret.i)
-  Protected lo.i, hi.i, n.i = Len(Before) - Len(Now)
-  Select Key
-    Case #PB_Shortcut_Back   : If n > 0 And n <= 64 And Caret < Was : nfAccSpell(ReplaceString(Mid(Before, Caret + 1, n), " ", NeonF_WordSpace)) : EndIf
-    Case #PB_Shortcut_Delete : If n > 0 And Caret < Len(Now) : nfAccSpell(nfAccLetter(Now, Caret)) : EndIf
-    Case #PB_Shortcut_Left, #PB_Shortcut_Right, #PB_Shortcut_Home, #PB_Shortcut_End
-      If Caret = Was Or Caret >= Len(Now) : ProcedureReturn : EndIf
-      If Neon_KeyCtrl And (Key = #PB_Shortcut_Left Or Key = #PB_Shortcut_Right)
-        nfWordAt(Now, Caret, @lo, @hi) : nfAccSpell(Mid(Now, Caret + 1, hi - Caret))
-      Else
-        nfAccSpell(nfAccLetter(Now, Caret))
+Procedure nfAccPiece(Index.i, Text.s, Pos.i, Kind.i, *A.Integer, *B.Integer)
+  Protected a.i, b.i, n.i = Len(Text), lo.i, hi.i
+  If Pos > n : Pos = n : EndIf
+  If Pos < 0 : Pos = 0 : EndIf
+  a = Pos : b = Pos
+  Select Kind
+    Case 0 : If Pos < n : b = nfEditAfter(Text, Pos) : EndIf
+    Case 1
+      If Pos < n And Mid(Text, Pos + 1, 1) = #LF$
+        b = Pos + 1
+      ElseIf Pos < n
+        nfWordAt(Text, Pos, @lo, @hi) : a = lo : b = hi
+        If Trim(Mid(Text, a + 1, b - a)) = "" And a > 0 And Mid(Text, a, 1) <> #LF$ : nfWordAt(Text, a - 1, @lo, @hi) : a = lo : EndIf      ; the spaces go with the word before
+        While b < n And Mid(Text, b + 1, 1) = " " : b + 1 : Wend
+        lo = FindString(Text, #LF$, a + 1) - 1 : If lo > a And lo < b : b = lo : EndIf
+      EndIf
+    Case 4 : a = 0 : b = n
+    Default
+      If Kind <> 2 Or Not nfLineOf(nfAcc(Index)\Edit, Text, Pos, @a, @b)
+        While a > 0 And Mid(Text, a, 1) <> #LF$ : a - 1 : Wend
+        While b < n And Mid(Text, b + 1, 1) <> #LF$ : b + 1 : Wend
+        If b < n : b + 1 : EndIf
       EndIf
   EndSelect
+  *A\i = a : *B\i = b
 EndProcedure
 
 ; The row of a list the arrows stand on while the focus is elsewhere: spoken once
@@ -501,9 +505,11 @@ Procedure.b nfAskedNum(Zone.i, *Num.Float)
   ProcedureReturn #True
 EndProcedure
 
-Procedure.b nfAskedCaret(Zone.i, *Pos.Integer)
+Procedure.b nfAskedCaret(Zone.i, Length.i, *Pos.Integer, *Anchor.Integer)
   If nfAsk <> #nfAskCaret Or nfAskZone <> Zone : ProcedureReturn #False : EndIf
-  *Pos\i = nfAskNum : nfAsk = #nfAskNone
+  *Pos\i = nfClamp(nfAskNum, 0, Length) : *Anchor\i = *Pos\i
+  If nfAskText <> "" : *Anchor\i = nfClamp(Val(nfAskText), 0, Length) : EndIf          ; the other end of what is to be selected
+  nfAsk = #nfAskNone
   ProcedureReturn #True
 EndProcedure
 
@@ -517,10 +523,10 @@ CompilerIf #PB_Compiler_OS = #PB_OS_Windows
 ; ----------------------------------------------------------------------------
 ; WINDOWS: UI AUTOMATION
 ; ----------------------------------------------------------------------------
-; One object serves ten interfaces: ten pointers to method tables stand at its start, and an interface is the address of
+; One object serves twelve interfaces: as many pointers to method tables stand at its start, and an interface is the address of
 ; one of them. UI Automation calls it on the window's own thread (UseComThreading), while the program fetches its
 ; messages: never while a frame is drawn.
-#nfUiaFaces = 10
+#nfUiaFaces = 12
 Structure nfUiaObj
   *Face[#nfUiaFaces]
   Ref.i
@@ -533,6 +539,9 @@ EndStructure
 Prototype.i nfUiaReturn_Type(hwnd.i, wParam.i, lParam.i, *el)
 Prototype.i nfUiaHost_Type(hwnd.i, *out)
 Prototype.i nfUiaListening_Type()
+Prototype.i nfUiaProp_Type(*prov, id.l, *was, *now)
+Prototype.i nfUiaNone_Type(*out)
+Prototype.i nfSafePut_Type(*sa, *index, *what)
 Prototype.i nfUiaEvent_Type(*prov, id.l)
 Prototype.i nfUiaStructure_Type(*prov, kind.l, *rid, count.l)
 Prototype.i nfUiaNotify_Type(*prov, kind.l, processing.l, *text, *activity)
@@ -542,6 +551,7 @@ Prototype.i nfSafeUn_Type(*sa)
 
 Global nfUiaLib.i = 0, nfOleLib.i = 0, nfUiaTried.b = #False
 Global nfUiaReturn.nfUiaReturn_Type, nfUiaHost.nfUiaHost_Type, nfUiaListening.nfUiaListening_Type, nfUiaEvent.nfUiaEvent_Type
+Global nfUiaProp.nfUiaProp_Type, nfUiaNone.nfUiaNone_Type, nfSafePut.nfSafePut_Type
 Global nfUiaStructure.nfUiaStructure_Type, nfUiaNotify.nfUiaNotify_Type
 Global nfSafeArray.nfSafeArray_Type, nfSafeData.nfSafeData_Type, nfSafeUn.nfSafeUn_Type
 Global Dim *nfUiaTable(#nfUiaFaces - 1)
@@ -564,9 +574,11 @@ DataSection
   Data.l $2ACAD808 : Data.w $B2D4, $452D : Data.b $A4, $07, $91, $FF, $1A, $D1, $67, $B2    ; 7 ISelectionItemProvider
   Data.l $D847D3A5 : Data.w $CAB0, $4A98 : Data.b $8C, $32, $EC, $B4, $5C, $59, $AD, $24    ; 8 IExpandCollapseProvider
   Data.l $2360C714 : Data.w $4BF1, $4B26 : Data.b $BA, $65, $9B, $21, $31, $61, $27, $EB    ; 9 IScrollItemProvider
+  Data.l $3589C92C : Data.w $63F3, $4367 : Data.b $99, $BB, $AD, $A6, $53, $B7, $7C, $F2    ; 10 ITextProvider
+  Data.l $0DC5E6ED : Data.w $3E16, $4BF1 : Data.b $8F, $9A, $A9, $79, $87, $8B, $C1, $95    ; 11 ITextProvider2
 EndDataSection
 
-; The object an interface pointer belongs to: its first field says which of the ten it is
+; The object an interface pointer belongs to: its first field says which of them it is
 Procedure.i nfUiaBase(*This)
   Protected i.i, *table = PeekI(*This)
   For i = 0 To #nfUiaFaces - 1
@@ -581,6 +593,12 @@ Procedure.i nfUiaMake(Node.i)
   For i = 0 To #nfUiaFaces - 1 : *O\Face[i] = *nfUiaTable(i) : Next
   *O\Ref = 1 : *O\Node = Node : nfUiaLive + 1
   ProcedureReturn *O
+EndProcedure
+
+; Can its text be read place by place? A password's never
+Procedure.b nfUiaReads(Index.i)
+  Protected role.i = nfAcc(Index)\Role, flags.i = nfAcc(Index)\Flags
+  ProcedureReturn Bool(Not flags & #NEONF_IS_PASSWORD And (role = #NEONF_ROLE_DOCUMENT Or ((role = #NEONF_ROLE_EDIT Or role = #NEONF_ROLE_COMBO) And Not flags & #NEONF_IS_READONLY)))
 EndProcedure
 
 ; What this node can do: its faces besides the first two
@@ -604,6 +622,7 @@ Procedure.b nfUiaHas(Index.i, Face.i)
       ProcedureReturn Bool(flags & #NEONF_IS_SELECTED)
     Case 8 : ProcedureReturn Bool(flags & #NEONF_IS_EXPANDABLE)
     Case 9 : ProcedureReturn Bool(nfAcc(Index)\Zone <> 0)
+    Case 10, 11 : ProcedureReturn nfUiaReads(Index)
   EndSelect
   ProcedureReturn #False
 EndProcedure
@@ -644,7 +663,7 @@ EndProcedure
 
 ; --- IRawElementProviderSimple ---
 Procedure.i nfUiaOptions(*This, *out.Long)
-  *out\l = $1 | $20                ; server side, on the window's thread
+  *out\l = $2 | $20                ; server side - 1 would be client side, whose events Windows drops without a word - and on the window's thread
   ProcedureReturn 0
 EndProcedure
 
@@ -661,6 +680,8 @@ Procedure.i nfUiaPattern(*This, id.l, *out.Integer)
     Case 10010 : face = 7
     Case 10005 : face = 8
     Case 10017 : face = 9
+    Case 10014 : face = 10
+    Case 10024 : face = 11
   EndSelect
   If face > 0 And nfUiaHas(index, face) : *out\i = *O + face * SizeOf(Integer) : *O\Ref + 1 : EndIf
   ProcedureReturn 0
@@ -953,6 +974,8 @@ Procedure.i nfUiaScrollTo(*This)
   ProcedureReturn 0
 EndProcedure
 
+XIncludeFile #PB_Compiler_FilePath + "GlUIFlutterAccessText.pbi"
+
 ; The tables: three methods every interface begins with, then its own in the order of its definition
 Procedure nfUiaTableMake(Face.i, *m0, *m1 = 0, *m2 = 0, *m3 = 0, *m4 = 0, *m5 = 0, *m6 = 0)
   Protected *t = AllocateMemory(10 * SizeOf(Integer))
@@ -970,7 +993,9 @@ Procedure.b nfUiaReady()
   nfUiaListening = GetFunction(nfUiaLib, "UiaClientsAreListening") : nfUiaEvent = GetFunction(nfUiaLib, "UiaRaiseAutomationEvent")
   nfUiaStructure = GetFunction(nfUiaLib, "UiaRaiseStructureChangedEvent") : nfUiaNotify = GetFunction(nfUiaLib, "UiaRaiseNotificationEvent")
   nfSafeArray = GetFunction(nfOleLib, "SafeArrayCreateVector") : nfSafeData = GetFunction(nfOleLib, "SafeArrayAccessData") : nfSafeUn = GetFunction(nfOleLib, "SafeArrayUnaccessData")
-  If Not nfSafeArray Or Not nfSafeData Or Not nfSafeUn : nfUiaReturn = 0 : EndIf
+  nfUiaProp = GetFunction(nfUiaLib, "UiaRaiseAutomationPropertyChangedEvent") : nfUiaNone = GetFunction(nfUiaLib, "UiaGetReservedNotSupportedValue")
+  nfSafePut = GetFunction(nfOleLib, "SafeArrayPutElement")
+  If Not nfSafePut Or Not nfSafeArray Or Not nfSafeData Or Not nfSafeUn : nfUiaReturn = 0 : EndIf
   nfUiaTableMake(0, @nfUiaOptions(), @nfUiaPattern(), @nfUiaProperty(), @nfUiaHostProvider())
   nfUiaTableMake(1, @nfUiaNavigate(), @nfUiaRuntimeId(), @nfUiaBounds(), @nfUiaRoots(), @nfUiaSetFocus(), @nfUiaFragmentRoot())
   nfUiaTableMake(2, @nfUiaFromPoint(), @nfUiaGetFocus())
@@ -981,6 +1006,7 @@ Procedure.b nfUiaReady()
   nfUiaTableMake(7, @nfUiaPress(), @nfUiaNothing(), @nfUiaNothing(), @nfUiaIsSelected(), @nfUiaContainer())
   nfUiaTableMake(8, @nfUiaExpand(), @nfUiaCollapse(), @nfUiaExpandState())
   nfUiaTableMake(9, @nfUiaScrollTo())
+  nfReadTables()
   ProcedureReturn Bool(nfUiaReturn <> 0)
 EndProcedure
 
@@ -1019,7 +1045,70 @@ Procedure nfAccAnnounce(Text.s, Now.b = #False)
   nfUiaRelease(*made)
 EndProcedure
 
-Procedure nfAccSync() : EndProcedure
+; What has changed since the last frame, for whoever listens
+Structure nfTold
+  Name.s : Value.s
+  Flags.i
+  Num.f
+  Caret.i : Anchor.i
+  Round.i
+EndStructure
+Global NewMap nfTold.nfTold(), nfToldRound.i = 0
+
+Procedure nfTellState(*made, Id.i, Kind.i, State.i)   ; Kind: 3 a number, 11 yes or no
+  Protected Dim a.q(2), Dim b.q(2)                     ; VARIANTs
+  If Kind = 11
+    nfUiaSetBool(@a(0), Bool(Not State)) : nfUiaSetBool(@b(0), State)
+  Else
+    nfUiaSetLong(@a(0), Bool(Not State)) : nfUiaSetLong(@b(0), State)
+  EndIf
+  nfUiaProp(*made, Id, @a(0), @b(0))
+EndProcedure
+Procedure nfTellText(*made, Id.i, Was.s, Now.s)
+  Protected Dim a.q(2), Dim b.q(2)
+  nfUiaSetText(@a(0), Was) : nfUiaSetText(@b(0), Now)
+  nfUiaProp(*made, Id, @a(0), @b(0))
+  SysFreeString_(a(1)) : SysFreeString_(b(1))
+EndProcedure
+
+Procedure nfAccSync()
+  Protected i.i, *N.nfAccNode, *T.nfTold, *made, diff.i, Dim a.q(2), Dim b.q(2)
+  If Not nfUiaAsked Or Not nfUiaReady() Or Not nfUiaProp : ProcedureReturn : EndIf
+  If nfUiaListening : If Not nfUiaListening() : ClearMap(nfTold()) : ProcedureReturn : EndIf : EndIf
+  nfToldRound + 1
+  For i = 0 To nfAccCount - 1
+    *N = @nfAcc(i)
+    If FindMapElement(nfTold(), Str(*N\ID))
+      *T = @nfTold() : *made = 0
+      diff = *T\Flags ! *N\Flags
+      If diff Or *T\Num <> *N\Num Or *T\Value <> *N\Value Or *T\Name <> *N\Name Or *T\Caret <> *N\Caret Or *T\Anchor <> *N\Anchor
+        *made = nfUiaMake(*N\ID)
+        If *made
+          If *T\Name <> *N\Name : nfTellText(*made, 30005, *T\Name, *N\Name) : EndIf
+          If diff & #NEONF_IS_DISABLED : nfTellState(*made, 30010, 11, Bool(Not *N\Flags & #NEONF_IS_DISABLED)) : EndIf
+          If diff & #NEONF_IS_CHECKED And nfUiaHas(i, 4) : nfTellState(*made, 30086, 3, Bool(*N\Flags & #NEONF_IS_CHECKED)) : EndIf
+          If diff & #NEONF_IS_EXPANDED : nfTellState(*made, 30070, 3, Bool(*N\Flags & #NEONF_IS_EXPANDED)) : EndIf
+          If diff & #NEONF_IS_SELECTED
+            nfTellState(*made, 30079, 11, Bool(*N\Flags & #NEONF_IS_SELECTED))
+            If *N\Flags & #NEONF_IS_SELECTED : nfUiaEvent(*made, 20012) : EndIf      ; it is the one that is selected now
+          EndIf
+          If *T\Num <> *N\Num And *N\Flags & #nfIsRanged
+            PokeW(@a(0), 5) : PokeD(@a(1), *T\Num) : PokeW(@b(0), 5) : PokeD(@b(1), *N\Num) : nfUiaProp(*made, 30047, @a(0), @b(0))
+          EndIf
+          If *T\Value <> *N\Value And Not *N\Flags & #NEONF_IS_PASSWORD
+            nfTellText(*made, 30045, *T\Value, *N\Value) : If nfUiaReads(i) : nfUiaEvent(*made, 20015) : EndIf
+          EndIf
+          If (*T\Caret <> *N\Caret Or *T\Anchor <> *N\Anchor) And nfUiaReads(i) : nfUiaEvent(*made, 20014) : EndIf
+          nfUiaRelease(*made)
+        EndIf
+      EndIf
+    Else
+      *T = AddMapElement(nfTold(), Str(*N\ID))
+    EndIf
+    *T\Name = *N\Name : *T\Value = *N\Value : *T\Flags = *N\Flags : *T\Num = *N\Num : *T\Caret = *N\Caret : *T\Anchor = *N\Anchor : *T\Round = nfToldRound
+  Next
+  ForEach nfTold() : If nfTold()\Round <> nfToldRound : DeleteMapElement(nfTold()) : EndIf : Next
+EndProcedure
 
 CompilerElse
   XIncludeFile #PB_Compiler_FilePath + "GlUIFlutterAccessLinux.pbi"

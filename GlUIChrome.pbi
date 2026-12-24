@@ -2225,10 +2225,36 @@ Procedure.i Neon_CaretFlipInMs()
   ProcedureReturn #NEON_CARET_BLINK_MS - (since % #NEON_CARET_BLINK_MS)
 EndProcedure
 
+; The clipboard belongs to all programs, and one that watches it - a clipboard list, a remote desktop, Linux beside Windows -
+; may have it in hand just when it is wanted. These wait for it, a tenth of a second at the most. #True: the text is there.
+Procedure.s nbClipGet()
+  Protected t.s, i.i
+  For i = 1 To 20
+    t = GetClipboardText() : If t <> "" : Break : EndIf
+    CompilerIf #PB_Compiler_OS = #PB_OS_Windows
+      If Not IsClipboardFormatAvailable_(13) : Break : EndIf          ; there is no text in it
+    CompilerElse
+      Break
+    CompilerEndIf
+    Delay(5)
+  Next
+  ProcedureReturn t
+EndProcedure
+
+Procedure.b nbClipPut(Text.s)
+  Protected i.i
+  For i = 1 To 20
+    SetClipboardText(Text)
+    If ReplaceString(GetClipboardText(), #CR$, "") = ReplaceString(Text, #CR$, "") : ProcedureReturn #True : EndIf
+    Delay(5)
+  Next
+  ProcedureReturn #False
+EndProcedure
+
 ; The clipboard's first line, as one line can hold it: what comes after the first line break is left out,
 ; and a tab becomes a space.
 Procedure.s Neon_ClipboardLine()
-  Protected t.s = GetClipboardText(), cut.i
+  Protected t.s = nbClipGet(), cut.i
   t = ReplaceString(t, #CRLF$, #LF$) : t = ReplaceString(t, #CR$, #LF$)
   cut = FindString(t, #LF$)
   If cut : t = Left(t, cut - 1) : EndIf
@@ -2289,9 +2315,9 @@ Procedure.b Neon_TextInput(ID.i, x.f, y.f, w.f, h.f, *Text.String, Placeholder.s
         Case #PB_Shortcut_A
           Neon_TextAllID = ID : all = #True : caret = Len(*Text\s) : Neon_KeyCode = 0 : shown = #True
         Case #PB_Shortcut_C
-          SetClipboardText(*Text\s) : Neon_KeyCode = 0
+          nbClipPut(*Text\s) : Neon_KeyCode = 0
         Case #PB_Shortcut_X
-          If all : SetClipboardText(*Text\s) : *Text\s = "" : caret = 0 : Neon_TextAllID = 0 : all = #False : shown = #True : EndIf
+          If all And nbClipPut(*Text\s) : *Text\s = "" : caret = 0 : Neon_TextAllID = 0 : all = #False : shown = #True : EndIf
           Neon_KeyCode = 0
         Case #PB_Shortcut_V
           paste = Neon_ClipboardLine()

@@ -177,11 +177,6 @@ Procedure.s nlHelpOf(Index.i)
   ProcedureReturn s
 EndProcedure
 
-Procedure.s nlTextOf(Index.i)
-  If nfAcc(Index)\Role = #NEONF_ROLE_DOCUMENT : ProcedureReturn nfAcc(Index)\Name : EndIf
-  ProcedureReturn nfAcc(Index)\Value
-EndProcedure
-
 Declare.i nlObject(Index.i)
 
 ; --- AtkObject ---
@@ -351,41 +346,25 @@ EndProcedure
 ProcedureC.i nlGetText(*obj, from.l, till.l)
   Protected at.i = nlAt(*obj), t.s, a.i, b.i
   If at < 0 : ProcedureReturn nlText("") : EndIf
-  t = nlTextOf(at) : a = nlUnits(t, from) : If from < 0 : a = 0 : EndIf
+  t = nfAccTextOf(at) : a = nlUnits(t, from) : If from < 0 : a = 0 : EndIf
   b = nlUnits(t, till)
   ProcedureReturn nlText(Mid(t, a + 1, nfMax(b - a, 0)))
 EndProcedure
 ProcedureC.l nlLetter(*obj, offset.l)
   Protected at.i = nlAt(*obj), t.s, a.i, c.i
   If at < 0 Or offset < 0 : ProcedureReturn 0 : EndIf
-  t = nlTextOf(at) : a = nlUnits(t, offset) : If a >= Len(t) : ProcedureReturn 0 : EndIf
+  t = nfAccTextOf(at) : a = nlUnits(t, offset) : If a >= Len(t) : ProcedureReturn 0 : EndIf
   c = Asc(Mid(t, a + 1, 1))
   If (c & $FC00) = $D800 : c = $10000 + ((c & $3FF) << 10) + (Asc(Mid(t, a + 2, 1)) & $3FF) : EndIf
   ProcedureReturn c
 EndProcedure
-; Kind: 0 a character, 1 a word with the spaces after it, 2 to 4 the line as it is shown where the caret is, else a paragraph
+; AtkTextGranularity: character, word, sentence, line, paragraph
 ProcedureC.i nlPiece(*obj, offset.l, kind.l, *from.Long, *till.Long)
-  Protected at.i = nlAt(*obj), t.s, p.i, a.i, b.i, n.i, lo.i, hi.i
+  Protected at.i = nlAt(*obj), t.s, a.i, b.i, unit.i = kind
   If *from : *from\l = 0 : EndIf : If *till : *till\l = 0 : EndIf
   If at < 0 : ProcedureReturn 0 : EndIf
-  t = nlTextOf(at) : n = Len(t) : p = nlUnits(t, offset) : a = p : b = p
-  Select kind
-    Case 0 : If p < n : b = nfEditAfter(t, p) : EndIf
-    Case 1
-      If p < n
-        nfWordAt(t, p, @lo, @hi) : a = lo : b = hi
-        If Trim(Mid(t, a + 1, b - a)) = "" And a > 0 : nfWordAt(t, a - 1, @lo, @hi) : a = lo : EndIf      ; the spaces go with the word before
-        While b < n And Mid(t, b + 1, 1) = " " : b + 1 : Wend
-      EndIf
-    Default
-      If nfAcc(at)\LineB >= 0 And p >= nfAcc(at)\LineA And p <= nfAcc(at)\LineB
-        a = nfAcc(at)\LineA : b = nfAcc(at)\LineB
-      Else
-        While a > 0 And Mid(t, a, 1) <> #LF$ : a - 1 : Wend
-        While b < n And Mid(t, b + 1, 1) <> #LF$ : b + 1 : Wend
-      EndIf
-      If b < n And Mid(t, b + 1, 1) = #LF$ : b + 1 : EndIf
-  EndSelect
+  If kind = 3 : unit = 2 : ElseIf kind >= 2 : unit = 3 : EndIf
+  t = nfAccTextOf(at) : nfAccPiece(at, t, nlUnits(t, offset), unit, @a, @b)
   If *from : *from\l = nlChars(t, a) : EndIf : If *till : *till\l = nlChars(t, b) : EndIf
   ProcedureReturn nlText(Mid(t, a + 1, b - a))
 EndProcedure
@@ -397,12 +376,12 @@ EndProcedure
 ProcedureC.l nlCaret(*obj)
   Protected at.i = nlAt(*obj)
   If at < 0 : ProcedureReturn -1 : EndIf
-  ProcedureReturn nlChars(nlTextOf(at), nfAcc(at)\Caret)
+  ProcedureReturn nlChars(nfAccTextOf(at), nfAcc(at)\Caret)
 EndProcedure
 ProcedureC.l nlLength(*obj)
   Protected at.i = nlAt(*obj), t.s
   If at < 0 : ProcedureReturn 0 : EndIf
-  t = nlTextOf(at)
+  t = nfAccTextOf(at)
   ProcedureReturn nlChars(t, Len(t))
 EndProcedure
 ProcedureC.l nlSelections(*obj)
@@ -415,13 +394,13 @@ ProcedureC.i nlSelection(*obj, which.l, *from.Long, *till.Long)
   If *from : *from\l = 0 : EndIf : If *till : *till\l = 0 : EndIf
   If at < 0 Or which <> 0 Or nfAcc(at)\Caret = nfAcc(at)\Anchor : ProcedureReturn 0 : EndIf
   a = nfAcc(at)\Caret : b = nfAcc(at)\Anchor : If a > b : Swap a, b : EndIf
-  t = nlTextOf(at) : If *from : *from\l = nlChars(t, a) : EndIf : If *till : *till\l = nlChars(t, b) : EndIf
+  t = nfAccTextOf(at) : If *from : *from\l = nlChars(t, a) : EndIf : If *till : *till\l = nlChars(t, b) : EndIf
   ProcedureReturn nlText(Mid(t, a + 1, b - a))
 EndProcedure
 ProcedureC.l nlSetCaret(*obj, offset.l)
   Protected at.i = nlAt(*obj)
   If at < 0 Or Not nlCanDo(at) & #nlWrites Or nfAcc(at)\Flags & #NEONF_IS_DISABLED : ProcedureReturn 0 : EndIf
-  nfAccAsk(#nfAskCaret, nfAcc(at)\Zone, "", nlUnits(nlTextOf(at), offset))
+  nfAccAsk(#nfAskCaret, nfAcc(at)\Zone, "", nlUnits(nfAccTextOf(at), offset))
   ProcedureReturn 1
 EndProcedure
 ProcedureC nlLetterSpot(*obj, offset.l, *x, *y, *w, *h, coord.l)
@@ -481,7 +460,7 @@ Procedure.i nlObject(Index.i)
   nlSetName(*obj, nfAcc(Index)\Name) : nlSetHelp(*obj, nlHelpOf(Index)) : nlSetRole(*obj, nlRoleOf(Index)) : nlSetParent(*obj, *parent)
   AddMapElement(nlNode(), key)
   nlNode()\Obj = *obj : nlNode()\Parent = *parent : nlNode()\Name = nfAcc(Index)\Name : nlNode()\Help = nlHelpOf(Index)
-  nlNode()\Value = nlTextOf(Index) : nlNode()\Num = nfAcc(Index)\Num : nlNode()\States = nlStatesOf(Index) & ~nlBit(#nlFocused)
+  nlNode()\Value = nfAccTextOf(Index) : nlNode()\Num = nfAcc(Index)\Num : nlNode()\States = nlStatesOf(Index) & ~nlBit(#nlFocused)
   nlNode()\Caret = nfAcc(Index)\Caret : nlNode()\Anchor = nfAcc(Index)\Anchor
   ProcedureReturn *obj
 EndProcedure
@@ -547,7 +526,7 @@ Procedure nfAccSync()
     If *S\Help <> nlHelpOf(i) : *S\Help = nlHelpOf(i) : nlSetHelp(*S\Obj, *S\Help) : EndIf
     If *S\Num <> nfAcc(i)\Num : *S\Num = nfAcc(i)\Num : nlNotify(*S\Obj, "accessible-value") : EndIf
     If nlCanDo(i) & #nlReads And nfAcc(i)\Role <> #NEONF_ROLE_DOCUMENT
-      If *S\Value <> nlTextOf(i) : nlTextTold(*S, nlTextOf(i)) : EndIf
+      If *S\Value <> nfAccTextOf(i) : nlTextTold(*S, nfAccTextOf(i)) : EndIf
       If *S\Caret <> nfAcc(i)\Caret Or *S\Anchor <> nfAcc(i)\Anchor
         k = Bool(*S\Caret <> *S\Anchor Or nfAcc(i)\Caret <> nfAcc(i)\Anchor)
         *S\Caret = nfAcc(i)\Caret : *S\Anchor = nfAcc(i)\Anchor

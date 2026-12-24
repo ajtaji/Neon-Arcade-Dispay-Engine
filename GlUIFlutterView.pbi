@@ -126,7 +126,7 @@ EndProcedure
 
 ; Lines broken for the fonts of before are broken again
 Procedure nfFontsNew()
-  ForEach nfEdits() : nfEdits()\LineCount = 0 : Next
+  ForEach nfEdits() : nfEdits()\LineCount = 0 : nfEdits()\DrawFont = 0 : Next
   ForEach nfRich() : nfRich()\LineCount = 0 : Next
 EndProcedure
 
@@ -483,7 +483,7 @@ Procedure.s NeonF_RichText(ID.i, X.f, Y.f, W.f, Source.s, Selectable.b = #True)
         Case #PB_Shortcut_A : *S\Anchor = 0 : *S\Caret = Len(*S\Plain) : Neon_KeyCode = 0
         Case #PB_Shortcut_C
           lo = *S\Anchor : hi = *S\Caret : If lo > hi : Swap lo, hi : EndIf
-          If hi > lo : SetClipboardText(Mid(*S\Plain, lo + 1, hi - lo)) : EndIf
+          If hi > lo : nbClipPut(Mid(*S\Plain, lo + 1, hi - lo)) : EndIf
           Neon_KeyCode = 0
       EndSelect
     EndIf

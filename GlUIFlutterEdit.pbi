@@ -44,6 +44,10 @@ Structure nfEditState
   Array LineStart.i(0)              ; characters before the line
   Array LineLen.i(0)
   Array LineSoft.b(0)               ; the line ends because the box does, not at a line break
+  *DrawFont                         ; where its text was drawn last, in the window's direction: the left end of the first
+  DrawX.f : DrawY.f : DrawH.f       ; line shown, how far the lines are apart, and between what sides it shows
+  DrawLeft.f : DrawRoom.f
+  DrawLines.i                       ; lines shown at once, 0 = a field of one line
 EndStructure
 
 Structure nfSuggestState
@@ -389,18 +393,17 @@ Procedure.b nfEditKeys(*S.nfEditState, *Text.String, Multi.b, Secret.b)
         nfEdShown = #True : Neon_KeyCode = 0
       Case #PB_Shortcut_C
         If Not Secret And *Text\s <> ""
-          If hi > lo : SetClipboardText(Mid(*Text\s, lo + 1, hi - lo)) : Else : SetClipboardText(*Text\s) : EndIf
+          If hi > lo : nbClipPut(Mid(*Text\s, lo + 1, hi - lo)) : Else : nbClipPut(*Text\s) : EndIf
         EndIf
         Neon_KeyCode = 0
       Case #PB_Shortcut_X
         If Not Secret And hi > lo
-          SetClipboardText(Mid(*Text\s, lo + 1, hi - lo))
-          nfEditReplace(*S, *Text, "", 0, Secret) : changed = #True
+          If nbClipPut(Mid(*Text\s, lo + 1, hi - lo)) : nfEditReplace(*S, *Text, "", 0, Secret) : changed = #True : EndIf      ; cut only what is safe in the clipboard
         EndIf
         Neon_KeyCode = 0
       Case #PB_Shortcut_V
         If Multi
-          clip = ReplaceString(ReplaceString(GetClipboardText(), #CRLF$, #LF$), #CR$, #LF$)
+          clip = ReplaceString(ReplaceString(nbClipGet(), #CRLF$, #LF$), #CR$, #LF$)
         Else
           clip = Neon_ClipboardLine()
         EndIf
@@ -589,12 +592,12 @@ Procedure.b nfEditLine(ID.i, *S.nfEditState, *Text.String, *CaretPos.Integer, *f
                        Over.b, Inside.b, Zone.i, Enabled.b, Ime.b = #True)
   Protected submitted.b = #False, px.f, pos.i, lo.i, hi.i
   nfEdChanged = #False : nfEdShown = #False : nfEdEscaped = #False
-  Protected key.i, was.i, had.s
+  Protected anchor.i
   If nfAskedText(Zone) And Enabled                            ; a screen reader's user has dictated it, or another program set it
     *S\Anchor = 0 : *S\Caret = Len(*Text\s)
     nfEditReplace(*S, *Text, ReplaceString(ReplaceString(nfAskText, #CR$, ""), #LF$, " "), 0, Bool(Mask <> "")) : nfEdChanged = #True
   EndIf
-  If Enabled And nfAskedCaret(Zone, @pos) : nfEditMove(*S, nfClamp(pos, 0, Len(*Text\s)), #False) : EndIf
+  If Enabled And nfAskedCaret(Zone, Len(*Text\s), @pos, @anchor) : *S\Anchor = anchor : nfEditMove(*S, pos, #True) : EndIf
   If Enabled And Neon_FocusID = ID And Mask = "" And Ime      ; finished as the pointer went elsewhere: it still belongs here
     If nfImeTake(*S, *Text, #False) : nfEdChanged = #True : EndIf
   EndIf
@@ -619,7 +622,6 @@ Procedure.b nfEditLine(ID.i, *S.nfEditState, *Text.String, *CaretPos.Integer, *f
 
   If nfEdFocused
     Neon_CaretPhase + Neon_DeltaTime * 3.4
-    key = Neon_KeyCode : was = *S\Caret : If nfAccOn : had = *Text\s : EndIf
     If nfEditKeys(*S, *Text, #False, Bool(Mask <> "")) : nfEdChanged = #True : EndIf
     If Not Ime : nfImeOff = #True : EndIf
     If Mask = "" And Ime
@@ -634,7 +636,6 @@ Procedure.b nfEditLine(ID.i, *S.nfEditState, *Text.String, *CaretPos.Integer, *f
       Case #PB_Shortcut_Escape : Neon_FocusID = 0 : nfEdFocused = #False : nfEdEscaped = #True : Neon_KeyCode = 0
     EndSelect
   EndIf
-  If nfAccOn And Mask = "" And (key Or had <> *Text\s) : nfAccCaret(key, had, *Text\s, was, *S\Caret) : EndIf
   If nfEdShown : Neon_CaretMs = ElapsedMilliseconds() : EndIf
   If nfEdFocused : Neon_CaretDrawn = #True : EndIf
   If *CaretPos : *CaretPos\i = *S\Caret : EndIf
@@ -665,6 +666,7 @@ EndProcedure
 Procedure nfEditLineDraw(*S.nfEditState, *f.GLFont, TextX.f, TextY.f, LineH.f, Alpha.f, Placeholder.s, PlaceAlpha.f)
   Protected *T.NeonFTheme = @NeonF_Theme
   Protected x0.f = TextX - *S\ScrollX + nfEdOff
+  *S\DrawFont = *f : *S\DrawX = nbX(x0, 0.0) : *S\DrawY = TextY : *S\DrawH = LineH : *S\DrawLeft = nbX(TextX, 0.0) : *S\DrawRoom = nfEdRoom : *S\DrawLines = 0
   If nfEdFocused : nfRowSel(*f, nfEdText, nfEdLo, nfEdHi, x0, TextY, LineH, 0.30) : EndIf
   If nfEdText = "" And Placeholder <> ""
     nfRowDraw(*f, Placeholder, TextX + nfRowOff(*f, Placeholder, nfEdRoom), TextY, *T\OnSurfaceVarR, *T\OnSurfaceVarG, *T\OnSurfaceVarB, PlaceAlpha)
@@ -780,6 +782,54 @@ Procedure.i nfAreaHit(*S.nfEditState, *f.GLFont, Line.i, Px.f)
     If Right(row, 1) = " " : pos = *S\LineLen(Line) - 1 : Else : nfAreaAtEnd = #True : EndIf
   EndIf
   ProcedureReturn *S\LineStart(Line) + pos
+EndProcedure
+
+; ----------------------------------------------------------------------------
+; LINES FOR A SCREEN READER
+; ----------------------------------------------------------------------------
+; The line a place is in, as the text area shows it; #False when it has none.
+Procedure.b nfLineOf(Edit.i, Text.s, Pos.i, *A.Integer, *B.Integer)
+  Protected *S.nfEditState, lo.i, hi.i, half.i
+  If Edit = 0 Or Not FindMapElement(nfEdits(), Str(Edit)) : ProcedureReturn #False : EndIf
+  *S = @nfEdits()
+  If *S\LineCount <= 0 Or *S\WrapText <> Text : ProcedureReturn #False : EndIf
+  hi = *S\LineCount - 1
+  While lo < hi : half = (lo + hi + 1) / 2 : If *S\LineStart(half) <= Pos : lo = half : Else : hi = half - 1 : EndIf : Wend
+  *A\i = *S\LineStart(lo) : *B\i = Len(Text) : If lo < *S\LineCount - 1 : *B\i = *S\LineStart(lo + 1) : EndIf
+  ProcedureReturn #True
+EndProcedure
+
+; The place of the characters A to B - 1 in one line, on the canvas as it lies in the window. #False: none of them show.
+Procedure.b nfLineSpot(Edit.i, Text.s, Line.i, A.i, B.i, *X.Float, *Y.Float, *W.Float, *H.Float)
+  Protected *S.nfEditState, row.s = Text, start.i = 0, x1.f, x2.f, off.f = 0.0
+  If Edit = 0 Or Not FindMapElement(nfEdits(), Str(Edit)) : ProcedureReturn #False : EndIf
+  *S = @nfEdits()
+  If Not *S\DrawFont : ProcedureReturn #False : EndIf
+  If *S\DrawLines > 0
+    If *S\WrapText <> Text Or Line < *S\Top Or Line >= *S\Top + *S\DrawLines Or Line >= *S\LineCount : ProcedureReturn #False : EndIf
+    row = nfAreaText(*S, Line) : start = *S\LineStart(Line) : off = nfAreaOff(*S, *S\DrawFont, Line)
+    *Y\f = *S\DrawY + (Line - *S\Top) * *S\DrawH
+  Else
+    If Line > 0 : ProcedureReturn #False : EndIf
+    *Y\f = *S\DrawY
+  EndIf
+  A = nfClamp(A - start, 0, Len(row)) : B = nfClamp(B - start, 0, Len(row))
+  x1 = nfRowX(*S\DrawFont, row, A) : x2 = nfRowX(*S\DrawFont, row, B) : If x1 > x2 : Swap x1, x2 : EndIf
+  x1 = nfClamp(*S\DrawX + off + x1, *S\DrawLeft, *S\DrawLeft + *S\DrawRoom) : x2 = nfClamp(*S\DrawX + off + x2, *S\DrawLeft, *S\DrawLeft + *S\DrawRoom)
+  *X\f = x1 : *W\f = x2 - x1 : *H\f = *S\DrawH
+  ProcedureReturn #True
+EndProcedure
+
+; The place in the text nearest to a point of the canvas as it lies in the window; -1 = not known
+Procedure.i nfTextHit(Edit.i, Text.s, X.f, Y.f)
+  Protected *S.nfEditState, line.i, atEnd.b = nfAreaAtEnd, pos.i
+  If Edit = 0 Or Not FindMapElement(nfEdits(), Str(Edit)) : ProcedureReturn -1 : EndIf
+  *S = @nfEdits()
+  If Not *S\DrawFont Or (*S\DrawLines > 0 And *S\WrapText <> Text) : ProcedureReturn -1 : EndIf
+  If *S\DrawLines = 0 : ProcedureReturn nfEditHit(*S\DrawFont, Text, X - *S\DrawX) : EndIf
+  line = nfClamp(*S\Top + Round((Y - *S\DrawY) / *S\DrawH, #PB_Round_Down), 0, *S\LineCount - 1)
+  pos = nfAreaHit(*S, *S\DrawFont, line, X - *S\DrawX) : nfAreaAtEnd = atEnd
+  ProcedureReturn pos
 EndProcedure
 
 Procedure.f nfAreaCaretX(*S.nfEditState, *f.GLFont, Line.i)

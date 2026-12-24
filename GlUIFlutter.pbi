@@ -2482,7 +2482,7 @@ Procedure.b NeonF_TextField(ID.i, X.f, Y.f, W.f, H.f, *Text.String, Label.s = ""
   nbKeepEnd()
   Protected focused.b = nfEdFocused
   nfSayInput(Label, Placeholder, X, Y, W, H, zone, *Text\s, Enabled, blocked, ObscureText)
-  If Not blocked And Not ObscureText : nfSayCaret(*S\Caret, *S\Anchor) : EndIf
+  If Not blocked And Not ObscureText : nfSayCaret(ID, *S\Caret, *S\Anchor) : EndIf
 
   ; Draw field surface & focus ring
   Protected focAnim.f = Neon_Animate("nftff:" + key, Bool(focused), 18.0, Bool(focused))

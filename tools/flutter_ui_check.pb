@@ -1680,6 +1680,12 @@ CompilerIf #PB_Compiler_OS = #PB_OS_Windows
   FrameDone() : NeonF_HostFrame(0.016, #False)
   AssertTrue(Bool(Neon_KeyCode = 'H' And Not Neon_MouseDown And Not NeonF_RightClicked), "and the next one the next")
   FrameDone() : nfResetHost()
+  ; Ctrl down as the message comes and up when its event is taken: only this thread's table of keys is touched
+  Dim table7.a(255) : GetKeyboardState_(@table7(0)) : table7(#VK_CONTROL) = $80 : SetKeyboardState_(@table7(0))
+  SendMessage_(hwnd7, #WM_KEYDOWN, 'A', 0) : table7(#VK_CONTROL) = 0 : SetKeyboardState_(@table7(0)) : PumpEvents()
+  AssertTrue(Bool(FirstElement(nfKeys()) And nfKeys()\Code = 'A' And nfKeys()\Ctrl And Not nfKeys()\Shift And Not GL_KeyHeld(#GL_Key_Control)), "Ctrl let go before the event is taken still counts for its key")
+  PostMessage_(hwnd7, #WM_KEYDOWN, 'B', 0) : PumpEvents() : LastElement(nfKeys())
+  AssertTrue(Bool(nfKeys()\Code = 'B' And Not nfKeys()\Ctrl And ListSize(nfMods()) = 0), "and not for the next one") : nfResetHost()
 CompilerEndIf
 ; ----------------------------------------------------------------------------
 ; 11. RIGHT TO LEFT, INPUT METHODS, SCREEN READERS (wave 8)
@@ -1953,6 +1959,7 @@ EndProcedure
 Procedure Key8(Sym.l, State.l = 0)
   ck_send(Sym, State) : FrameAt(118, 125) : Field8Frame()
 EndProcedure
+Define *s8, a8.l
 FreshStart() : field8\s = "" : caret8 = 0 : nfHostFrames = #False : nlGrab(*nfImWidget)
 Key8('a') : AssertTrue(Bool(*nfIm And nfTextIn = "" And field8\s = ""), "With no text input a key is the program's own")
 FrameAt(118, 125, #True) : Field8Frame() : FrameAt(118, 125) : Field8Frame()
@@ -1961,11 +1968,18 @@ Key8($55, 5) : Key8('3', 5) : Key8('0', 5) : ok8 = Bool(nfCompText <> "" And nfE
 AssertTrue(Bool(ok8 And FindString(t8, "30") And field8\s = "a"), "What is being put together is shown, and not yet in the text (" + t8 + ")")
 Key8($FF1B) : Key8($FE51) : ok8 = Bool(nfCompText <> "" And field8\s = "a") : Key8('e')
 AssertTrue(Bool(ok8 And H8(field8\s) = "61 E9" And nfCompText = "" And caret8 = 2), "A dead key and a letter go in as one when they are finished (" + H8(field8\s) + ")")
+Key8($FE51) : t8 = nfCompText : ok8 = Bool(t8 <> "") : *s8 = ck_event(4) : PokeI(*s8 + 8, ck_ref(nlWindowOf(*nfImWidget))) : ck_emit(*nfImWidget, "event", *s8, @a8) : FrameAt(5, 700, #True) : Field8Frame()
+AssertTrue(Bool(ok8 And field8\s = "a" + U8("E9") + t8 And Neon_FocusID = 0 And nfCompText = ""), "A click elsewhere takes it as it stands (" + H8(field8\s) + ")")
+*s8 = UTF8(t8) : nlImCommit(0, *s8, 0) : ok8 = Bool(nfTextIn = "") : nlImCommit(0, *s8, 0) : ok8 = Bool(ok8 And nfTextIn = t8) : FreeMemory(*s8) : nfTextIn = ""
+AssertTrue(ok8, "and once only, when the input method hands it over later as well")
+field8\s = "a" + U8("E9") : FrameAt(5, 700) : Field8Frame() : FrameAt(118, 125, #True) : Field8Frame() : FrameAt(118, 125) : Field8Frame()
 nfHostFrames = #True : nfResetHost() : ck_send($78) : ck_send($79) : keys7 = "" : ForEach nfKeys() : keys7 + Chr(nfKeys()\Char) : Next
 AssertTrue(Bool(keys7 = "xy" And nfTextIn = ""), "With NeonF_HostFrame each letter is a key of its own (" + keys7 + ")") : nfResetHost()
+Key8('a', 4) : nfHostKey('A', 0) : ok8 = Bool(FirstElement(nfKeys()) And nfKeys()\Ctrl And Not nfKeys()\Shift) : Key8('b') : nfHostKey('Q', 0) : LastElement(nfKeys())
+AssertTrue(Bool(ok8 And Not nfKeys()\Ctrl), "Ctrl is the key's own as it was pressed, not as it is when its event is taken") : nfResetHost()
 ; --- 11i. The objects ATK gets ---
 field8\s = "one two" : caret8 = 3 : NeonF_Access() : FrameAt(5, 700) : ReaderFrame() : FrameAt(5, 700) : ReaderFrame()
-Define top8.i, names9.s, *k8, *found8 = 0, a8.l, b8.l, *s8
+Define top8.i, names9.s, *k8, *found8 = 0, b8.l
 For i8 = 0 To nfAccCount - 1 : If nfAcc(i8)\Parent < 0 : top8 + 1 : EndIf : Next
 For i8 = 0 To ck_children(*nlRoot) - 1
   *k8 = ck_child(*nlRoot, i8) : names9 + PeekS(ck_name(*k8), -1, #PB_UTF8) + "|" : If PeekS(ck_name(*k8), -1, #PB_UTF8) = "Name" : *found8 = *k8 : EndIf

@@ -47,7 +47,7 @@ These are open questions of design, not faults the engine's checks report.
 - A finger is told from a mouse on Windows only; on Linux the program sets `NeonF_Touch`. There are no gestures of two fingers.
 - Styles in a `NeonF_RichText` do not add up: there is no bold italic.
 - The arcade kit (`GlUI.pbi`) describes nothing, and the controls of the standard kit are called by the texts in them, without their state.
-- The screen reader side has been proved with the client libraries of UI Automation and AT-SPI, the input methods with stand-ins and with GTK's own composing: not yet with a person using Narrator, NVDA or Orca, or a Japanese, Chinese or Korean keyboard.
+- The screen reader side has been proved with the client libraries of UI Automation and AT-SPI, the input methods with stand-ins, and on Linux with IBus and its Japanese (Mozc) and Korean (Hangul) methods: not yet with a person using Narrator, NVDA or Orca, nor with an installed input method on Windows.
 - Text from right to left follows the Unicode algorithm without its embedding and isolate characters. Vowel marks of Arabic and Hebrew are kept in the text but not drawn, and Arabic letters outside the font's presentation forms (some of Pashto, Sindhi and others have none; Persian and Urdu have theirs) do not join.
 - `Neon_TextInput` of the standard kit edits from left to right only; `NeonF_TextField` and `NeonF_TextArea` go both ways. `GlUI.pbi` is not turned round.
 

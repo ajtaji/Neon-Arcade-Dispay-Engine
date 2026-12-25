@@ -19,6 +19,14 @@ EndStructure
 
 ; What came from the window since the last frame
 Global NewList nfKeys.nfKeyEvent()
+; Ctrl and Shift as they were when a key went down. Asked for later, when its event is taken out of the queue, they may be
+; up again: a quick tap, a keyboard on the screen, a program that types for its user.
+Structure nfKeyMods
+  Code.i
+  Ctrl.b
+  Shift.b
+EndStructure
+Global NewList nfMods.nfKeyMods()
 Global nfHostDown.b = #False, nfHostClick.b = #False, nfHostRight.b = #False
 Global nfHostWheel.i = 0, nfHostFinger.b = #False
 Global nfHostX.i = -1, nfHostY.i = -1
@@ -56,7 +64,7 @@ EndStructure
 Global nfDnd.nfDragState
 
 Procedure nfResetHost()
-  ClearList(nfKeys())
+  ClearList(nfKeys()) : ClearList(nfMods())
   nfHostDown = #False : nfHostClick = #False : nfHostRight = #False : nfHostWheel = 0
   nfSysType = "" : nfSysData = "" : nfSysNextType = "" : nfSysNextData = ""
   NeonF_TouchState = #NEONF_TOUCH_IDLE : nfGlideVel = 0.0
@@ -67,6 +75,12 @@ EndProcedure
 ; ----------------------------------------------------------------------------
 ; EVENTS AND FRAMES
 ; ----------------------------------------------------------------------------
+Procedure nfModsNote(Code.i, Ctrl.i, Shift.i)
+  If ListSize(nfMods()) > 64 : ClearList(nfMods()) : EndIf          ; nobody takes them
+  LastElement(nfMods()) : AddElement(nfMods())
+  nfMods()\Code = GL_KeyEventCode(Code) : nfMods()\Ctrl = Bool(Ctrl <> 0) : nfMods()\Shift = Bool(Shift <> 0)
+EndProcedure
+
 Procedure nfHostKey(Code.i, Char.i)
   If ListSize(nfKeys()) > 64 : ProcedureReturn : EndIf          ; nobody is drawing: do not pile up
   LastElement(nfKeys())
@@ -76,6 +90,16 @@ Procedure nfHostKey(Code.i, Char.i)
   EndIf
   AddElement(nfKeys())
   nfKeys()\Code = Code : nfKeys()\Char = Char
+  If Code
+    ForEach nfMods()
+      If nfMods()\Code = GL_KeyEventCode(Code)
+        nfKeys()\Ctrl = nfMods()\Ctrl : nfKeys()\Shift = nfMods()\Shift
+        While PreviousElement(nfMods()) : DeleteElement(nfMods(), 1) : Wend       ; those before it came to nothing
+        FirstElement(nfMods()) : DeleteElement(nfMods())
+        ProcedureReturn
+      EndIf
+    Next
+  EndIf
   nfKeys()\Ctrl = Bool(GL_KeyHeld(#GL_Key_Control) <> 0) : nfKeys()\Shift = Bool(GL_KeyHeld(#GL_Key_Shift) <> 0)
 EndProcedure
 
@@ -509,6 +533,7 @@ Procedure.i nfHostProc(hwnd.i, msg.l, wParam.i, lParam.i)
   Select msg
     Case $3D                                                       ; WM_GETOBJECT
       If NeonF_AccessAuto : result = nfUiaGetObject(hwnd, wParam, lParam) : If result : ProcedureReturn result : EndIf : EndIf
+    Case $100, $104 : nfModsNote(wParam, GetKeyState_(#VK_CONTROL) & $8000, GetKeyState_(#VK_SHIFT) & $8000)      ; a key down
     Case $201, $204, $8 : nfImeFinish(hwnd)                        ; a button pressed, the keyboard lost
     Case $281                                                      ; WM_IME_SETCONTEXT: the text is shown where it is typed, not in a window
       If nfImeState = 1 : lParam & ~$80000000 : EndIf
@@ -609,10 +634,14 @@ ImportC ""
   nlFocusOf.i(*window) As "gtk_window_get_focus"
   nlScaleOf.l(*widget) As "gtk_widget_get_scale_factor"
 EndImport
-Global *nfIm = 0, *nfImWidget = 0, *nfImTop = 0, Dim nfImSignal.i(2), nfImeState.i = -1, nfImePX.i = -1, nfImePY.i, nfImePH.i
+Global *nfIm = 0, *nfImWidget = 0, *nfImTop = 0, Dim nfImSignal.i(2), nfImeState.i = -1, nfImePX.i = -1, nfImePY.i, nfImePH.i, nlTaken.s = "", nlTakenMs.q
 
 ProcedureC nlImCommit(*ctx, *text, *what)
   Protected text.s = PeekS(*text, -1, #PB_UTF8)
+  If nlTaken <> ""                                      ; nlPressEvent has it already
+    If text = nlTaken And ElapsedMilliseconds() - nlTakenMs < 500 : nlTaken = "" : ProcedureReturn : EndIf
+    nlTaken = ""
+  EndIf
   If nfHostFrames And nfCompText = "" And Len(text) = 1 And Asc(text) >= 32          ; a key like any other: typed, one after the other
     If ListSize(nfKeys()) < 64 : LastElement(nfKeys()) : AddElement(nfKeys()) : nfKeys()\Char = Asc(text) : EndIf
   Else
@@ -634,12 +663,18 @@ ProcedureC nlImChanged(*ctx, *what)
 EndProcedure
 
 ProcedureC.l nlKeyEvent(*window, *event, *what)
-  If *nfIm And nfImeState = 1 And nlFocusOf(*window) = *nfImWidget : ProcedureReturn Bool(nlImFilter(*nfIm, *event) <> 0) : EndIf
+  If *nfIm = 0 Or nlFocusOf(*window) <> *nfImWidget : ProcedureReturn 0 : EndIf
+  If nfImeState = 1 And nlImFilter(*nfIm, *event) : ProcedureReturn 1 : EndIf
+  If PeekL(*event) = 8 : nfModsNote(PeekL(*event + 28), PeekL(*event + 24) & 4, PeekL(*event + 24) & 1) : EndIf      ; GdkEventKey: a press, its keyval, its state
   ProcedureReturn 0
 EndProcedure
 
-ProcedureC.l nlPressEvent(*widget, *event, *what)       ; a button: what is being put together is over
-  If *nfIm And nfCompText <> "" : nlImReset(*nfIm) : nfCompText = "" : nfCompCaret = 0 : EndIf
+ProcedureC.l nlPressEvent(*widget, *event, *what)       ; a button: what is being put together is taken as it stands
+  If PeekL(*event) <> 4 : ProcedureReturn 0 : EndIf      ; GDK_BUTTON_PRESS
+  If *nfIm And nfCompText <> ""                         ; at a reset one method throws it away, another hands it over, and that later
+    nlTaken = nfCompText : nlTakenMs = ElapsedMilliseconds() : nfTextIn + nfCompText : nfCompText = "" : nfCompCaret = 0
+    nlImReset(*nfIm)
+  EndIf
   ProcedureReturn 0
 EndProcedure
 
@@ -660,7 +695,7 @@ Procedure nfHostHook(State.b)
     nlConnect(*nfIm, "commit", @nlImCommit(), 0, 0, 0) : nlConnect(*nfIm, "preedit-changed", @nlImChanged(), 0, 0, 0)
     nfImSignal(0) = nlConnect(*nfImTop, "key-press-event", @nlKeyEvent(), 0, 0, 0)
     nfImSignal(1) = nlConnect(*nfImTop, "key-release-event", @nlKeyEvent(), 0, 0, 0)
-    nfImSignal(2) = nlConnect(*widget, "button-press-event", @nlPressEvent(), 0, 0, 0)
+    nfImSignal(2) = nlConnect(*widget, "event", @nlPressEvent(), 0, 0, 0)      ; ("button-press-event" ends at PureBasic's own handler)
   EndIf
 EndProcedure
 

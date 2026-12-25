@@ -199,7 +199,7 @@ EndProcedure
 
 ; Tells the input method where to put its window of candidates
 Procedure nfImeAt(X.f, Y.f, H.f)
-  nfImeX = nbX(X, 0.0) : nfImeY = Y : nfImeH = H
+  nfImeX = nbX(X, 0.0) : nfImeY = Y : nfImeH = H + Neon_S(4.0)          ; the candidates open below the underline, not on it
 EndProcedure
 
 ; A unit that belongs to the character before it: Neon_IsJoinedUnit, and the vowel marks of Hebrew and Arabic

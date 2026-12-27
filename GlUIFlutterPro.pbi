@@ -1108,8 +1108,7 @@ Procedure NeonF_Shimmer(X.f, Y.f, W.f, H.f, Radius.f = -1.0)
   Neon_AnimationActive = #True
   Protected *T.NeonFTheme = @NeonF_Theme
   Protected rad.f = Radius : If rad < 0.0 : rad = nfMin(H * 0.5, Neon_S(*T\RadiusSmall)) : EndIf
-  Protected cyc.f = nfClock * 0.85
-  cyc = (cyc - Int(cyc)) * 1.8 - 0.4
+  Protected cyc.f = nfClockCycle(0.85) * 1.8 - 0.4
   Protected r1.f = *T\SurfaceHighR, g1.f = *T\SurfaceHighG, b1.f = *T\SurfaceHighB
   Protected r2.f = nfLerp(r1, *T\OnSurfaceR, 0.16)
   Protected g2.f = nfLerp(g1, *T\OnSurfaceG, 0.16)

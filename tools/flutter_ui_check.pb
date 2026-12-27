@@ -759,6 +759,43 @@ Next
 AssertTrue(Bool(Abs(sp60 - sp240) < 0.5 And sp240 > 85.0),
            "NeonF_Spring sub-stepped physics matches at 60Hz (" + StrF(sp60, 2) + ") and 240Hz (" + StrF(sp240, 2) + ")")
 
+; The animation clock after days. The waiting ring turns 3.8 radians a second, in its first second and in a
+; second a week or thirty years on. The clock was a single until 2026-12-26: past 73 hours the ring ran at
+; nearly twice its speed, and past 6 days it stood still.
+Procedure.f RingTurned(At.d)        ; how far the ring's start goes round in sixty frames of a sixtieth of a second, from a clock of At
+  Protected i.i, first.f, last.f
+  NeonF_Reset() : nfClock = At
+  For i = 0 To 60
+    Neon_ChromeBeginFrame(-100, -100, #False, 0, 0, 0, 1.0 / 60.0)
+    NeonF_LogStart()
+    NeonF_CircularProgress(60, 60, 30)
+    NeonF_LogStop()
+    NeonF_OverlayEnd() : Neon_ChromeEndFrame()
+    ForEach NeonF_Log()
+      If NeonF_Log()\Kind = #NEONF_LOG_ARC
+        last = NeonF_Log()\P3 : If i = 0 : first = last : EndIf
+        If last < 0.0 Or last >= 6.2832 : ProcedureReturn -1.0 : EndIf      ; the angle handed on is within one turn
+      EndIf
+    Next
+  Next
+  last - first : If last < 0.0 : last + 6.2831853 : EndIf
+  ProcedureReturn last
+EndProcedure
+Define ring0.f = RingTurned(0.0), ringWeek.f = RingTurned(604800.0), ringYears.f = RingTurned(946080000.0)
+AssertTrue(Bool(Abs(ring0 - 3.8) < 0.002), "The waiting ring turns 3.8 radians in its first second (" + StrF(ring0, 4) + ")")
+AssertTrue(Bool(Abs(ringWeek - 3.8) < 0.002), "The waiting ring turns as far in a second after a week (" + StrF(ringWeek, 4) + ")")
+AssertTrue(Bool(Abs(ringYears - 3.8) < 0.002), "The waiting ring turns as far in a second after thirty years (" + StrF(ringYears, 4) + ")")
+NeonF_Reset() : nfClock = 604800.0
+Define cyc0.f = nfClockCycle(0.72) : nfClock + 0.25
+Define cyc1.f = nfClockCycle(0.72) - cyc0 : If cyc1 < 0.0 : cyc1 + 1.0 : EndIf
+AssertTrue(Bool(Abs(cyc1 - 0.18) < 0.00001), "A quarter of a second after a week moves the waiting bar 0.18 of its cycle (" + StrF(cyc1, 6) + ")")
+nfClock = 5.5 : Define half1.f = nfClockCycle(1.0) : nfClock = 4.5 : Define half2.f = nfClockCycle(1.0)
+nfClock = 7.75 : Define part3.f = nfClockCycle(1.0) : nfClock = 7.25 : Define part4.f = nfClockCycle(1.0)
+AssertTrue(Bool(half1 = 0.5 And half2 = 0.5 And part3 = 0.75 And part4 = 0.25), "A place in the cycle is what is left over a whole number, above a half and below it")
+nfClock = 0.999999999999 : Define under1.f = nfClockCycle(1.0)
+AssertTrue(Bool(under1 >= 0.0 And under1 < 1.0), "A place in the cycle just under one does not come out as one (" + StrF(under1, 6) + ")")
+NeonF_Reset()
+
 ; ============================================================================
 ; 7. WAVE 4: TRANSPARENT SCROLLVIEW, FLAT/CENTERED APPBAR, DANGER+ICON BUTTON,
 ;    PASSWORD OBSCURETEXT, SWITCHTILE, HUD MIRROR & 11 EXTRA ICONS
